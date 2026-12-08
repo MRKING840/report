@@ -6,9 +6,10 @@
 <body class="mobile">
 <header><p>مدیر پروژه · ثبت گزارش روزانه</p><h1 id="project-name"></h1><p id="today" dir="rtl"></p></header>
 <main>
-<p id="offline" class="status" role="status"></p><p id="save" class="status" role="status"></p>
-<p id="loading">در حال باز کردن پیش‌نویس…</p>
+<p id="offline" class="status" role="status"></p><p id="catalog-status" class="status" role="status"></p><p id="save" class="status" role="status"></p>
+<p id="loading">در حال باز کردن فرم…</p>
 <div id="app" hidden>
+  <div class="bar" id="resume-panel" hidden><button id="resume" class="quiet" type="button">ادامهٔ پیش‌نویس قبلی</button></div>
   <div id="step-name"></div><progress id="progress" max="7" value="1" aria-label="پیشرفت تکمیل فرم"></progress>
   <div id="edit"></div>
   <section id="preview" hidden>
@@ -16,10 +17,10 @@
     <div class="bar"><button id="download" type="button">دانلود ZIP گزارش روزانه</button><button id="share" type="button" class="quiet" hidden>اشتراک‌گذاری ZIP</button></div>
   </section>
   <p id="message" class="status" role="status"></p>
-  <div class="bar"><button id="next" type="button">بعدی</button><button id="back" class="quiet" type="button">قبلی</button><button id="reset" class="quiet" type="button">پاک کردن پیش‌نویس</button></div>
+  <div class="bar"><button id="next" type="button">بعدی</button><button id="back" class="quiet" type="button">قبلی</button><button id="reset" class="quiet" type="button">شروع گزارش تازه</button></div>
 </div>
 </main>
-<script type="application/json" id="project">{"id":"sample-site","name":"کارگاه نمونهٔ سپیدار"}</script>
+<script type="application/json" id="project">{"id":"sample-site","projects":[{"id":"sample-site","name":"کارگاه نمونهٔ سپیدار","manager":"مدیر نمونه"}]}</script>
 <script>const latin = s => String(s ?? '').replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15));
 const cal = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {year:'numeric', month:'2-digit', day:'2-digit', timeZone:'UTC'});
 function jalali(ms) {
@@ -203,52 +204,118 @@ function photoHtml(photos,editable=false){
   }).join('');
 }
 
-const textInput=(id,value,type)=> '<input data-field="'+id+'" '+(type==='time'?'type="time"':type==='int'||type==='num'?'inputmode="'+(type==='int'?'numeric':'decimal')+'" dir="ltr"':'')+' value="'+esc(value)+'">';
+const numericInputs={int:/^\d*$/,num:/^(?:\d+(?:\.\d*)?)?$/,temperature:/^[+-]?\d*(?:\.\d*)?$/,date:/^[\d/-]*$/};
+const validNumericInput=(type,value)=>numericInputs[type].test(latin(value).replace('−','-').replace('٫','.'));
+function textInput(id,value,type,disabled=false){
+  const numeric=Object.hasOwn(numericInputs,type);
+  const mode=type==='int'?'numeric':type==='date'?'text':'decimal';
+  return '<input data-field="'+id+'" '+(type==='time'?'type="time"':numeric?'data-numeric="'+type+'" inputmode="'+mode+'" dir="ltr"':'')+
+    (disabled?' disabled':'')+' value="'+esc(value)+'">';
+}
 const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
 const field=(label,control)=>'<label>'+label+control+'</label>';
 function dictated(id,label,value){
   return '<div>'+field(label,'<textarea data-field="'+id+'">'+esc(value)+'</textarea>')+
     '<div class="bar"><button type="button" class="quiet" data-dictate>دیکتهٔ فارسی</button><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button></div><p class="status" role="status"></p></div>';
 }
-function editor(container,data,photos,{step=-1,mobile=false}={},onChange=()=>{}){
+const weatherOptions=['صاف','بارانی','ابری','طوفانی','برفی','یخبندان'];
+const mobileReportGroups={
+  personnel:{title:'نیروهای شرکتی و ستادی',addLabel:'افزودن نیرو',fields:[
+    ['role','سمت یا گروه',['نیروی شرکتی','نیروی ستادی','ناظر','سرپرست','کارگر','سایر']],
+    ['firstName','نام'],['lastName','نام خانوادگی'],['count','تعداد نفرات','int'],['description','واحد یا توضیح سمت']
+  ]},
+  visitors:{title:'بازدیدکنندگان',addLabel:'افزودن بازدیدکننده',fields:[
+    ['name','نام و نام خانوادگی بازدیدکننده'],['comments','گفته‌ها و نکات بازدید','memo']
+  ]},
+  equipment:{title:'ماشین‌آلات ساختمانی',addLabel:'افزودن ماشین‌آلات',fields:[
+    ['name','نام یا نوع ماشین'],['count','تعداد دستگاه','int'],
+    ['operation','وضعیت کارکرد',['فعال','غیرفعال']],['description','توضیحات']
+  ]}
+};
+const mobileReportStages=[
+  {title:'مشخصات پروژه و روز'},
+  {title:groups.labor.title,groups:['labor']},
+  {title:'نیروهای شرکتی و بازدیدکنندگان',groups:['personnel','visitors']},
+  ...['activities','materials'].map(key=>({title:groups[key].title,groups:[key]})),
+  {title:mobileReportGroups.equipment.title,groups:['equipment']},
+  ...['stops','issues'].map(key=>({title:groups[key].title,groups:[key]})),
+  {title:'توضیحات و عکس‌ها'},
+  {title:'پیش‌نمایش'}
+];
+function editor(container,data,photos,options={},onChange=()=>{}){
+  const {step=-1,mobile=false,projectList=[]}=options;
   const contractors=[...new Set(data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean))];
+  const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
     if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
+    if(type==='memo')return field(label,'<textarea data-field="'+id+'">'+esc(row[id])+'</textarea>');
     return field(label,Array.isArray(type)?choose(id,row[id],type):textInput(id,row[id],type));
   }
   const sections=[];
+  const projectOptions=projectList.map(({id,name})=>'<option value="'+esc(id)+'"'+(id===data.project.id?' selected':'')+'>'+esc(name)+' · '+esc(id)+'</option>').join('');
   const projectFields=mobile?
     '<h2>مشخصات پروژه</h2><div class="grid">'+
-    field('نام کارگاه','<input required data-project-field="name" value="'+esc(data.project.name)+'">')+
-    field('نام مدیر پروژه','<input required data-project-field="manager" value="'+esc(data.project.manager)+'">')+
-    field('شناسهٔ پروژه','<input required dir="ltr" spellcheck="false" autocapitalize="off" data-project-field="id" value="'+esc(data.project.id)+'">')+
+    field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
+    field('نام کارگاه','<input readonly value="'+esc(data.project.name)+'">')+
+    field('کد پروژه','<input readonly dir="ltr" value="'+esc(data.project.id)+'">')+
+    field('نام و نام خانوادگی مدیر پروژه','<input readonly value="'+esc(data.project.manager)+'">')+
+    '</div>':'';
+  const weatherFields=mobile?
+    '<h2 class="day-heading">وضعیت جوی</h2><div class="grid">'+
+    field('وضعیت جوی',choose('weather',data.formFields.weather,weatherOptions))+
+    field('کمترین دما (°C)',textInput('minTemperature',data.formFields.minTemperature,'temperature'))+
+    field('بیشترین دما (°C)',textInput('maxTemperature',data.formFields.maxTemperature,'temperature'))+
     '</div>':'';
   sections.push('<section data-step="0">'+projectFields+'<h2 class="day-heading">مشخصات روز</h2><div class="grid">'+
-    field('تاریخ شمسی', '<input dir="ltr" inputmode="text" placeholder="۱۴۰۵/۰۹/۱۶" data-field="date" value="'+esc(data.date)+'">')+
+    field('تاریخ شمسی',textInput('date',data.date,'date'))+
     field('وضعیت روز',choose('status',data.status,['کاری','تعطیل'],false))+
-    field('علت تعطیلی',textInput('closedReason',data.closedReason))+'</div></section>');
-  Object.entries(groups).forEach(([key,g],i)=>{
-    const rows=(data[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
+    field('علت تعطیلی',textInput('closedReason',data.status==='تعطیل'?data.closedReason:'',undefined,data.status!=='تعطیل'))+'</div>'+weatherFields+'</section>');
+  function groupForm(key){
+    const g=groups[key]??mobileReportGroups[key];
+    const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
     const help=mobile&&key==='activities'?'<p class="status">نام پیمانکار را در مرحلهٔ نیروی انسانی ثبت کنید. برای دیکته از دکمهٔ دیکتهٔ فارسی یا میکروفون کیبورد گوشی استفاده کنید.</p>':'';
-    sections.push('<section data-step="'+(i+1)+'"><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">افزودن ردیف</button></section>');
-  });
-  sections.push('<section data-step="'+(Object.keys(groups).length+1)+'"><h2>توضیحات و عکس‌ها</h2>'+field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>')+
+    return '<div><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(g.addLabel??'افزودن ردیف')+'</button></div>';
+  }
+  const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
+  groupStages.forEach((stage,i)=>sections.push('<section data-step="'+(i+1)+'">'+stage.map(groupForm).join('<hr>')+'</section>'));
+  sections.push('<section data-step="'+(groupStages.length+1)+'"><h2>توضیحات و عکس‌ها</h2>'+field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>')+
     (mobile?'<div class="grid bar">'+field('انتخاب از گالری','<input type="file" accept="image/*" multiple data-photo>')+field('گرفتن عکس','<input type="file" accept="image/*" capture="environment" data-photo>')+'</div>':'')+
     '<div class="photos">'+photoHtml(photos,mobile)+'</div></section>');
   container.innerHTML=sections.join('');
   for(const section of container.querySelectorAll('[data-step]')) section.hidden=step!==-1 && Number(section.dataset.step)!==step;
+  container.onbeforeinput=e=>{
+    const type=e.target.dataset.numeric;
+    if(!type||e.isComposing||e.data===null||e.target.selectionStart===null)return;
+    const {value,selectionStart,selectionEnd}=e.target;
+    if(!validNumericInput(type,value.slice(0,selectionStart)+e.data+value.slice(selectionEnd)))e.preventDefault();
+  };
   container.oninput=e=>{
-    const projectField=e.target.dataset.projectField;
-    if(projectField){
-      data.project[projectField]=e.target.value;
+    if(e.target.hasAttribute('data-project-select')){
+      const selected=projectList.find(item=>item.id===e.target.value);
+      data.project=selected?{...selected}:emptyProject();
       onChange();
+      editor(container,data,photos,options,onChange);
+      container.querySelector('[data-project-select]').focus();
       return;
     }
     const {field:id}=e.target.dataset;
     if(!id) return;
     const row=e.target.closest('[data-group]');
-    (row?data[row.dataset.group][row.dataset.index]:data)[id]=e.target.value;
+    const target=row?rowsOwner(row.dataset.group)[row.dataset.group][row.dataset.index]:
+      mobile&&['weather','minTemperature','maxTemperature'].includes(id)?data.formFields:data;
+    const type=e.target.dataset.numeric;
+    if(type&&!validNumericInput(type,e.target.value)){
+      e.target.value=target[id]??'';
+      return;
+    }
+    if(id==='closedReason'&&data.status!=='تعطیل')return;
+    target[id]=e.target.value;
+    if(id==='status'&&!row){
+      const reason=container.querySelector('[data-field="closedReason"]');
+      reason.disabled=data.status!=='تعطیل';
+      if(reason.disabled)reason.value=data.closedReason='';
+    }
     onChange();
   };
   container.onclick=e=>{
@@ -275,12 +342,12 @@ function editor(container,data,photos,{step=-1,mobile=false}={},onChange=()=>{})
       return;
     }
     const {add,delete:del,index,removePhoto}=b.dataset;
-    if(add) (data[add]??=[]).push({});
-    else if(del) data[del].splice(Number(index),1);
+    if(add) (rowsOwner(add)[add]??=[]).push({});
+    else if(del) rowsOwner(del)[del].splice(Number(index),1);
     else if(removePhoto!==undefined) photos.splice(Number(removePhoto),1);
     else return;
-    onChange(); editor(container,data,photos,{step,mobile},onChange);
-    if(add) [...container.querySelectorAll('[data-group="'+add+'"]')].at(-1)?.querySelector('input')?.focus();
+    onChange(); editor(container,data,photos,options,onChange);
+    if(add) [...container.querySelectorAll('[data-group="'+add+'"]')].at(-1)?.querySelector('input,select')?.focus();
   };
   container.onchange=e=>{
     if(!e.target.hasAttribute('data-photo')) return;
@@ -291,7 +358,7 @@ function editor(container,data,photos,{step=-1,mobile=false}={},onChange=()=>{})
       if(!imgTypes.includes(type) || !file.size){skipped.push(file.name);continue;}
       photos.push({name:file.name,type,blob:file});
     }
-    onChange(); editor(container,data,photos,{step,mobile},onChange);
+    onChange(); editor(container,data,photos,options,onChange);
     if(skipped.length) alert('این عکس‌ها اضافه نشدند: '+skipped.join('، '));
   };
 }
@@ -309,26 +376,115 @@ function summary(r,photos=[],printFull=false){
   return '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+heading+' | '+esc(r.project.name)+'</title><style>'+css+'</style><header><div>'+heading+'</div><h1>'+esc(r.project.name)+'</h1></header><main><button type="button" onclick="window.print()">چاپ / ذخیره به PDF</button>'+detail(r,{notes:printFull})+(printFull?photos.map(p=>'<figure><img alt="'+esc(p.name)+'" src="'+esc(p.url)+'"><figcaption>'+esc(p.name)+'</figcaption></figure>').join(''):'')+'</main></html>';
 }
 
-const project=JSON.parse(document.querySelector('#project').textContent);
-const blank=(profile=project)=>({version:1,project:{...profile},date:today(),status:'کاری',closedReason:'',notes:'',labor:[],activities:[],materials:[],stops:[],issues:[]});
-let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile;
+const {id:formId,projects:embeddedProjects}=JSON.parse(document.querySelector('#project').textContent);
+const emptyProject=()=>({id:'',name:'',manager:''});
+const blank=()=>({version:1,project:emptyProject(),date:today(),status:'کاری',closedReason:'',notes:'',labor:[],activities:[],materials:[],stops:[],issues:[],
+  formFields:{weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
+let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile, savedDraft, projectList=[];
 const by=id=>document.getElementById(id);
-const labels=['مشخصات پروژه و روز',...Object.values(groups).map(x=>x.title),'توضیحات و عکس‌ها','پیش‌نمایش'];
+const labels=mobileReportStages.map(stage=>stage.title);
+const catalogKey='catalog:projects:v1';
+function validateCatalog(value){
+  if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
+  const ids=new Set();
+  return value.map(item=>{
+    if(typeof item?.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(item.id)||['index','sw'].includes(item.id)||ids.has(item.id)||
+      typeof item.name!=='string'||!item.name.trim()||typeof item.manager!=='string'||!item.manager.trim()){
+      throw Error('نام، کد و مدیر هر پروژه را بررسی کنید. کد پروژه باید یکتا باشد.');
+    }
+    ids.add(item.id);
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim()};
+  });
+}
+async function loadProjectCatalog(){
+  if(location.protocol==='file:')return validateCatalog(embeddedProjects);
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6000);
+  let response;
+  try{
+    response=await fetch('./projects.json',{cache:'no-store',signal:controller.signal});
+  }catch{
+    const saved=db?await dbAction(db,catalogKey).catch(()=>undefined):undefined;
+    by('catalog-status').textContent=saved?'ارتباط با فهرست مرکزی برقرار نشد. آخرین فهرست ذخیره‌شده نمایش داده می‌شود.':
+      'فهرست مرکزی در دسترس نیست. برای دریافت پروژه‌ها، فرم را با اینترنت دوباره باز کنید.';
+    return saved?validateCatalog(saved):[];
+  }finally{clearTimeout(timeout);}
+  if(!response.ok)throw Error('فایل projects.json در دسترس نیست.');
+  const list=validateCatalog(await response.json());
+  if(db)await dbAction(db,catalogKey,list).catch(()=>{});
+  if(!list.length)by('catalog-status').textContent='هنوز پروژه‌ای در فهرست مرکزی ثبت نشده است.';
+  return list;
+}
+function selectedProject(){
+  const project=projectList.find(item=>item.id===draft.project.id);
+  if(!project)throw Error('یک پروژه از فهرست انتخاب کنید.');
+  return project;
+}
+function weatherData(fields){
+  function temperature(key,label){
+    const text=latin(fields[key]).trim().replace('−','-').replace('٫','.');
+    if(!text)return null;
+    const value=Number(text);
+    if(!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)||!Number.isFinite(value))throw Error(label+' را به‌صورت عدد وارد کنید.');
+    return value;
+  }
+  const minTemperature=temperature('minTemperature','کمترین دما'),maxTemperature=temperature('maxTemperature','بیشترین دما');
+  if(minTemperature!==null&&maxTemperature!==null&&minTemperature>maxTemperature)throw Error('کمترین دما نمی‌تواند از بیشترین دما بیشتر باشد.');
+  return {weather:fields.weather,minTemperature,maxTemperature};
+}
+const requiredMobileFields={
+  personnel:['role','count'],
+  visitors:['name'],
+  equipment:['name','operation']
+};
+function reportRows(key){
+  const {title,fields}=mobileReportGroups[key];
+  return draft.formFields[key].flatMap((raw,index)=>{
+    const row=Object.fromEntries(fields.map(([id])=>[id,String(raw[id]??'').trim()]));
+    if(!Object.values(row).some(Boolean))return [];
+    for(const id of requiredMobileFields[key]){
+      if(!row[id])throw Error(title+'، ردیف '+(index+1)+': '+fields.find(field=>field[0]===id)[1]+' را وارد کنید.');
+    }
+    if(key==='personnel'&&Boolean(row.firstName)!==Boolean(row.lastName))throw Error('نام و نام خانوادگی نیرو را کامل وارد کنید.');
+    if(row.count){
+      row.count=number(row.count,true);
+      if(!Number.isSafeInteger(row.count)||row.count<1)throw Error('تعداد در بخش '+title+' باید عدد صحیح بزرگ‌تر از صفر باشد.');
+    }
+    return [row];
+  });
+}
+function reportData(){
+  const formFields={...weatherData(draft.formFields)};
+  for(const key of Object.keys(mobileReportGroups))formFields[key]=reportRows(key);
+  return report({...draft,project:selectedProject(),closedReason:draft.status==='تعطیل'?draft.closedReason:'',formFields});
+}
+function mobileDetails(fields){
+  const weather=[
+    fields.weather,
+    fields.minTemperature===null?'':'کمترین دما '+fields.minTemperature+' °C',
+    fields.maxTemperature===null?'':'بیشترین دما '+fields.maxTemperature+' °C'
+  ].filter(Boolean);
+  return (weather.length?'<h3>وضعیت جوی</h3><p>'+esc(weather.join(' · '))+'</p>':'')+
+    Object.entries(mobileReportGroups).map(([key,{title,fields:columns}])=>
+      fields[key].length?'<h3>'+title+'</h3>'+table(columns.map(column=>column[1]),fields[key].map(row=>columns.map(([id])=>row[id]))):'').join('');
+}
 function showProject(){
   const id=draft.project.id.trim(),name=draft.project.name.trim();
   by('project-name').textContent=name||'گزارش روزانه کارگاه';
   by('today').textContent=id?'شناسهٔ پروژه · '+id:'';
   document.title=by('project-name').textContent+' | مدیر پروژه';
 }
-function changed(){
+function changed(keep=true){
   showProject();
+  savedDraft=undefined;
+  by('resume-panel').hidden=true;
   cachedFile=undefined; by('share').hidden=true;
   const n=++revision;
   if(!db){by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج از صفحه ZIP را دانلود کنید.';return;}
-  const snapshot=clone({draft,photos});
+  const snapshot=keep?clone({draft,photos}):null;
   by('save').textContent='در حال ذخیرهٔ پیش‌نویس…';
-  saveQueue=saveQueue.then(()=>dbAction(db,project.id,snapshot)).then(()=>{
-    if(n===revision) by('save').textContent='پیش‌نویس و عکس‌ها روی این دستگاه ذخیره شدند.';
+  saveQueue=saveQueue.then(()=>dbAction(db,formId,snapshot)).then(()=>{
+    if(n===revision) by('save').textContent=keep?'پیش‌نویس و عکس‌ها روی این دستگاه ذخیره شدند.':'گزارش تازه آمادهٔ تکمیل است.';
   }).catch(()=>{if(n===revision) by('save').textContent='ذخیره انجام نشد. فضای مرورگر را بررسی کنید و ZIP را دانلود کنید.';});
 }
 function render(){
@@ -342,20 +498,24 @@ function render(){
   by('next').hidden=preview;
   if(preview){
     try{
-      const data=report(draft);
-      by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · مدیر پروژه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+detail(data)+'<div class="photos">'+photoHtml(photos)+'</div>';
+      const data=reportData();
+      by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · مدیر پروژه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+mobileDetails(data.formFields)+detail(data)+'<div class="photos">'+photoHtml(photos)+'</div>';
       by('download').disabled=false;
     } catch(e){by('preview-detail').textContent=e.message;by('download').disabled=true;}
-  } else editor(by('edit'),draft,photos,{step,mobile:true},changed);
+  } else editor(by('edit'),draft,photos,{step,mobile:true,projectList},changed);
 }
 function move(delta){
-  if(delta>0&&step===0){
+  if(delta>0){
     try {
-      day(draft.date);
-      if(!draft.project.name.trim()||!draft.project.manager?.trim())throw Error('نام کارگاه و نام مدیر پروژه را وارد کنید.');
-      if(!/^[a-z0-9][a-z0-9-]{0,62}$/.test(draft.project.id.trim()))throw Error('شناسهٔ پروژه را با حروف کوچک انگلیسی، عدد یا خط تیره وارد کنید.');
-      for(const key of ['name','manager','id'])draft.project[key]=draft.project[key].trim();
-      changed();
+      if(step===0){
+        day(draft.date);
+        selectedProject();
+        weatherData(draft.formFields);
+        changed();
+      }
+      for(const key of mobileReportStages[step].groups??[]){
+        if(Object.hasOwn(mobileReportGroups,key))reportRows(key);
+      }
     } catch(e){by('message').textContent=e.message;return;}
   }
   by('message').textContent=''; step+=delta; render();
@@ -365,7 +525,7 @@ by('next').onclick=()=>move(1);
 by('download').onclick=async()=>{
   by('message').textContent='در حال ساخت ZIP…'; by('download').disabled=true;
   try{
-    const blob=await makeReport(draft,photos), name=filename(draft.project.name+'_'+day(draft.date).text)+'.zip';
+    const data=reportData(), blob=await makeReport(data,photos), name=filename(data.project.name+'_'+data.date)+'.zip';
     cachedFile=new File([blob],name,{type:'application/zip'});
     download(cachedFile,name);
     by('share').hidden=!navigator.canShare?.({files:[cachedFile]});
@@ -376,16 +536,31 @@ by('share').onclick=async()=>{
   try{await navigator.share({files:[cachedFile]});}catch(e){if(e.name!=='AbortError')by('message').textContent='اشتراک‌گذاری ممکن نشد. از فایل دانلودشده استفاده کنید.';}
 };
 by('reset').onclick=()=>{
-  if(!confirm('پیش‌نویس و عکس‌های این پروژه پاک شوند؟')) return;
-  draft=blank(draft.project);photos=[];step=0;by('message').textContent='';changed();render();
+  if(!confirm('پیش‌نویس، مشخصات پروژه و عکس‌های این گزارش پاک شوند؟'))return;
+  draft=blank();photos=[];step=0;by('message').textContent='';changed(false);render();
+};
+by('resume').onclick=()=>{
+  if(!savedDraft)return;
+  const fresh=blank(), old=savedDraft.draft;
+  const existing=projectList.find(project=>project.id===old.project?.id);
+  draft={...fresh,...old,project:existing?{...existing}:emptyProject(),
+    formFields:{...fresh.formFields,...old.formFields}};
+  photos=savedDraft.photos??[];
+  savedDraft=undefined;
+  by('resume-panel').hidden=true;
+  by('save').textContent='پیش‌نویس محلی بازیابی شد.';
+  if(old.project?.id&&!existing)by('message').textContent='پروژهٔ قبلی در فهرست فعلی نیست. برای ادامه پروژه را انتخاب کنید.';
+  render();
 };
 (async()=>{
   try{
     db=await database('mobile');
-    const saved=await dbAction(db,project.id);
-    if(saved){draft=saved.draft;draft.project={...project,...saved.draft.project};photos=saved.photos;}
-    by('save').textContent=saved?'پیش‌نویس محلی بازیابی شد.':'پیش‌نویس روی این دستگاه ذخیره می‌شود.';
+    savedDraft=await dbAction(db,formId);
+    by('resume-panel').hidden=!savedDraft?.draft;
+    by('save').textContent='پیش‌نویس روی این دستگاه ذخیره می‌شود.';
   }catch{db=undefined;by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج ZIP را دانلود کنید.';}
+  try{projectList=await loadProjectCatalog();}
+  catch(e){by('catalog-status').textContent='فهرست مرکزی پروژه‌ها بارگیری نشد. '+e.message;}
   by('loading').hidden=true; by('app').hidden=false; render();
 })();
 if(location.protocol==='file:' || !('serviceWorker' in navigator)){
