@@ -4,15 +4,18 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.75}header{background:#123a38;color:#fff;padding:1.3rem max(1rem,calc((100vw - 72rem)/2));border-bottom:5px solid #d6aa59}header p{margin:0;color:#d4e9e4}h1{font-size:clamp(1.35rem,4vw,2.1rem);margin:.15rem 0}main{max-width:74rem;margin:1.2rem auto;padding:0 1rem 2rem}body.mobile main{max-width:46rem}section,.panel{background:var(--paper);border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,3vw,1.4rem);margin:0 0 1rem}h2,h3{line-height:1.35;margin:.25rem 0 1rem}h2{font-size:1.25rem}h3{font-size:1.05rem}button,input,textarea,select{font:inherit}button,.button{background:var(--accent);color:white;border:1px solid transparent;border-radius:.55rem;padding:.45rem .85rem;min-height:44px;cursor:pointer;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}.quiet{background:#e5efed;color:#153a35;border-color:var(--line)}label{display:grid;gap:.22rem;font-size:.94rem}input,select,textarea{width:100%;min-height:44px;border:1px solid #8da7a2;background:#fff;color:var(--ink);border-radius:.5rem;padding:.4rem .55rem}textarea{min-height:5rem;resize:vertical}[dir=ltr]{text-align:left}.grid,.row{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}.row{border:1px solid var(--line);padding:.75rem;border-radius:.65rem;margin:.5rem 0}.bar,.photos{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.7rem 0}p{overflow-wrap:anywhere}.status{color:var(--muted);margin:.4rem 0;white-space:pre-line}.error{color:var(--warn)}.status:empty{display:none}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.94rem;margin-bottom:.75rem}th,td{text-align:right;border-bottom:1px solid var(--line);padding:.45rem;min-width:5rem;overflow-wrap:anywhere}th{background:#e7f1ee}figure{margin:0;width:min(11rem,45%);overflow-wrap:anywhere}img{width:100%;height:8rem;object-fit:contain;background:#e7f1ee;border-radius:.5rem}figcaption{font-size:.875rem}.steps{display:flex;gap:.35rem;overflow:auto;padding-bottom:.5rem;margin-bottom:.8rem}.steps button{white-space:nowrap}progress{width:100%;accent-color:var(--accent)}a{color:var(--accent)}:focus-visible{outline:3px solid #b86f15;outline-offset:2px}.wrap{white-space:pre-wrap}[hidden]{display:none!important}@media print{body{background:#fff}header{background:#fff;color:#000;padding:0;border-bottom:1px solid}header p{color:#000}main{max-width:none;padding:0}section{border:0;padding:0}button,.no-print{display:none!important}tr,figure{break-inside:avoid}th{background:#eee}}
 
 .day-heading{margin-top:1.15rem}
-.personnel-team{margin:.65rem 0;border:1px solid var(--line);border-radius:.5rem;padding:.5rem .75rem}
+.mobile>header{padding-block:.65rem;line-height:1.35}
+.mobile>header h1{font-size:clamp(1.25rem,4.5vw,1.8rem);margin:.15rem 0}
+.personnel-team{margin:.35rem 0;border:1px solid var(--line);border-radius:.5rem;padding:.2rem .55rem}
 .personnel-team summary{cursor:pointer;font-weight:bold}
-.personnel-entry{display:grid;grid-template-columns:1fr minmax(5rem,7rem);align-items:center;gap:.5rem;padding:.45rem 0;border-top:1px solid var(--line)}
-.personnel-entry label:first-child{display:flex;align-items:center;gap:.45rem;min-height:44px}
+.personnel-entry{display:grid;grid-template-columns:minmax(0,1fr) 4rem;align-items:center;gap:.4rem;border-top:1px solid var(--line)}
+.personnel-entry label{display:flex;align-items:center;gap:.4rem;min-height:36px}
 .personnel-entry input[type=checkbox]{width:1.2rem;min-height:0;height:1.2rem;margin:0;accent-color:var(--accent)}
+.personnel-entry input[data-personnel-count]{min-height:32px;padding:.1rem .3rem;text-align:center}
 .mobile input:disabled{background:var(--bg)}
 </style></head>
 <body class="mobile">
-<header><p>مدیر پروژه · ثبت گزارش روزانه</p><h1 id="project-name"></h1><p id="today" dir="rtl"></p></header>
+<header><p>گزارش روزانه</p><h1 id="project-name" hidden></h1><p id="project-manager-name" hidden></p></header>
 <main>
 <p id="offline" class="status" role="status"></p><p id="catalog-status" class="status" role="status"></p><p id="save" class="status" role="status"></p>
 <p id="loading">در حال باز کردن فرم…</p>
@@ -247,7 +250,12 @@ const mobileReportGroups={
   ]}
 };
 const hiddenMobileFields={labor:['hours','personHours'],activities:['precision','remaining']};
-const mobileFieldLabels={place:'محل اجرا',delivery:'توضیحات'};
+const mobileFieldLabels={place:'محل اجرا',delivery:'توضیحات',unit:'واحد اندازه‌گیری'};
+const hasMeasurementUnit=key=>key==='activities'||key==='materials';
+function measurementQuantity(value){
+  try{return number(value);}
+  catch{return null;}
+}
 function mobileGroup(key){
   if(Object.hasOwn(mobileReportGroups,key))return mobileReportGroups[key];
   const group=groups[key];
@@ -265,7 +273,7 @@ function personnelChecklist(rows){
       const selected=rows.find(row=>row.role===role);
       return '<div class="personnel-entry" data-personnel-entry>'+
         '<label><input type="checkbox" data-personnel-role="'+esc(role)+'"'+(selected?' checked':'')+'> '+esc(role)+'</label>'+
-        '<label>تعداد نفرات<input aria-label="تعداد '+esc(role)+'" data-personnel-count data-numeric="int" inputmode="numeric" dir="ltr" value="'+esc(selected?selected.count:1)+'"'+(selected?'':' disabled')+'></label></div>';
+        '<input aria-label="تعداد '+esc(role)+'" data-personnel-count data-numeric="int" inputmode="numeric" dir="ltr" value="'+esc(selected?.count??'')+'"'+(selected?'':' hidden disabled')+'></div>';
     }).join('')+'</details>').join('');
 }
 const mobileReportStages=[
@@ -285,6 +293,10 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   function rowField(key,row,id,label,type){
     if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
+    if(mobile&&id==='unit'&&hasMeasurementUnit(key)){
+      const enabled=measurementQuantity(row.quantity)>0;
+      return field(label,textInput(id,enabled?row[id]:'',undefined,!enabled));
+    }
     if(type==='memo')return field(label,'<textarea data-field="'+id+'">'+esc(row[id])+'</textarea>');
     return field(label,Array.isArray(type)?choose(id,row[id],type):textInput(id,row[id],type));
   }
@@ -335,11 +347,14 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       const rows=data.formFields.personnel, role=checkbox.dataset.personnelRole;
       const existing=rows.find(row=>row.role===role);
       if(e.target===checkbox){
-        count.disabled=!checkbox.checked;
-        if(checkbox.checked&&!existing)rows.push({role,count:count.value||'1'});
+        count.hidden=count.disabled=!checkbox.checked;
+        if(checkbox.checked&&!existing){
+          count.value='1';
+          rows.push({role,count:count.value});
+        }
         if(!checkbox.checked&&existing){
           rows.splice(rows.indexOf(existing),1);
-          count.value='1';
+          count.value='';
         }
       }else if(existing){
         if(!validNumericInput('int',count.value)){count.value=existing.count;return;}
@@ -368,6 +383,13 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='closedReason'&&data.status!=='تعطیل')return;
     target[id]=e.target.value;
+    if(mobile&&id==='quantity'&&row&&hasMeasurementUnit(row.dataset.group)){
+      const unit=row.querySelector('[data-field="unit"]');
+      const quantity=measurementQuantity(target.quantity);
+      if(quantity===0)target.unit='';
+      unit.disabled=!(quantity>0);
+      unit.value=unit.disabled?'':target.unit??'';
+    }
     if(id==='status'&&!row){
       const reason=container.querySelector('[data-field="closedReason"]');
       reason.disabled=data.status!=='تعطیل';
@@ -505,10 +527,12 @@ function reportRows(key){
     const position=title+'، '+(key==='personnel'?raw.role:'ردیف '+(index+1));
     const row=Object.fromEntries(fields.map(([id,label,type])=>{
       let value=String(raw[id]??'').trim();
+      if(id==='unit'&&hasMeasurementUnit(key)&&measurementQuantity(raw.quantity)===0)return [id,''];
+      const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description');
       const options=key==='activities'&&id==='contractor'?activityContractors(draft):type;
       if(Array.isArray(options)){
         if(!options.includes(value))throw Error(position+' · «'+label+'» را انتخاب کنید.');
-      }else if(!value)throw Error(position+' · «'+label+'» را وارد کنید.');
+      }else if(!optional&&!value)throw Error(position+' · «'+label+'» را وارد کنید.');
       if(type==='int'||type==='num'){
         try{value=number(value,type==='int');}
         catch{throw Error(position+' · «'+label+'» باید عدد معتبر باشد.');}
@@ -545,10 +569,12 @@ function mobileDetails(fields){
       fields[key].length?'<h3>'+title+'</h3>'+table(columns.map(column=>column[1]),fields[key].map(row=>columns.map(([id])=>row[id]))):'').join('');
 }
 function showProject(){
-  const id=draft.project.id.trim(),name=draft.project.name.trim();
-  by('project-name').textContent=name||'گزارش روزانه کارگاه';
-  by('today').textContent=id?'شناسهٔ پروژه · '+id:'';
-  document.title=by('project-name').textContent+' | مدیر پروژه';
+  const {name,manager}=draft.project;
+  by('project-name').textContent=name;
+  by('project-name').hidden=!name;
+  by('project-manager-name').textContent=manager;
+  by('project-manager-name').hidden=!manager;
+  document.title=name?name+' | گزارش روزانه':'گزارش روزانه';
 }
 function changed(keep=true){
   showProject();
