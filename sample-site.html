@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123a38"><title>گزارش روزانه مدیر پروژه</title><style>:root{color-scheme:light;--ink:#172a2d;--muted:#476064;--line:#cbd9d7;--paper:#fff;--bg:#edf3f2;--accent:#075b50;--warn:#8b330e;font-family:Tahoma,Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.75}header{background:#123a38;color:#fff;padding:1.3rem max(1rem,calc((100vw - 72rem)/2));border-bottom:5px solid #d6aa59}header p{margin:0;color:#d4e9e4}h1{font-size:clamp(1.35rem,4vw,2.1rem);margin:.15rem 0}main{max-width:74rem;margin:1.2rem auto;padding:0 1rem 2rem}body.mobile main{max-width:46rem}section,.panel{background:var(--paper);border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,3vw,1.4rem);margin:0 0 1rem}h2,h3{line-height:1.35;margin:.25rem 0 1rem}h2{font-size:1.25rem}h3{font-size:1.05rem}button,input,textarea,select{font:inherit}button,.button{background:var(--accent);color:white;border:1px solid transparent;border-radius:.55rem;padding:.45rem .85rem;min-height:44px;cursor:pointer;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}.quiet{background:#e5efed;color:#153a35;border-color:var(--line)}label{display:grid;gap:.22rem;font-size:.94rem}input,select,textarea{width:100%;min-height:44px;border:1px solid #8da7a2;background:#fff;color:var(--ink);border-radius:.5rem;padding:.4rem .55rem}textarea{min-height:5rem;resize:vertical}[dir=ltr]{text-align:left}.grid,.row{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}.row{border:1px solid var(--line);padding:.75rem;border-radius:.65rem;margin:.5rem 0}.bar,.photos{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.7rem 0}p{overflow-wrap:anywhere}.status{color:var(--muted);margin:.4rem 0;white-space:pre-line}.error{color:var(--warn)}.status:empty{display:none}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.94rem;margin-bottom:.75rem}th,td{text-align:right;border-bottom:1px solid var(--line);padding:.45rem;min-width:5rem;overflow-wrap:anywhere}th{background:#e7f1ee}figure{margin:0;width:min(11rem,45%);overflow-wrap:anywhere}img{width:100%;height:8rem;object-fit:contain;background:#e7f1ee;border-radius:.5rem}figcaption{font-size:.875rem}.steps{display:flex;gap:.35rem;overflow:auto;padding-bottom:.5rem;margin-bottom:.8rem}.steps button{white-space:nowrap}progress{width:100%;accent-color:var(--accent)}a{color:var(--accent)}:focus-visible{outline:3px solid #b86f15;outline-offset:2px}.wrap{white-space:pre-wrap}[hidden]{display:none!important}@media print{body{background:#fff}header{background:#fff;color:#000;padding:0;border-bottom:1px solid}header p{color:#000}main{max-width:none;padding:0}section{border:0;padding:0}button,.no-print{display:none!important}tr,figure{break-inside:avoid}th{background:#eee}}
+.day-heading{margin-top:1.15rem}</style></head>
+<body class="mobile">
+<header><p>مدیر پروژه · ثبت گزارش روزانه</p><h1 id="project-name"></h1><p id="today" dir="rtl"></p></header>
+<main>
+<p id="offline" class="status" role="status"></p><p id="save" class="status" role="status"></p>
+<p id="loading">در حال باز کردن پیش‌نویس…</p>
+<div id="app" hidden>
+  <div id="step-name"></div><progress id="progress" max="7" value="1" aria-label="پیشرفت تکمیل فرم"></progress>
+  <div id="edit"></div>
+  <section id="preview" hidden>
+    <h2>پیش‌نمایش گزارش</h2><div id="preview-detail"></div>
+    <div class="bar"><button id="download" type="button">دانلود ZIP گزارش روزانه</button><button id="share" type="button" class="quiet" hidden>اشتراک‌گذاری ZIP</button></div>
+  </section>
+  <p id="message" class="status" role="status"></p>
+  <div class="bar"><button id="next" type="button">بعدی</button><button id="back" class="quiet" type="button">قبلی</button><button id="reset" class="quiet" type="button">پاک کردن پیش‌نویس</button></div>
+</div>
+</main>
+<script type="application/json" id="project">{"id":"sample-site","name":"کارگاه نمونهٔ سپیدار"}</script>
+<script>const latin = s => String(s ?? '').replace(/[۰-۹٠-٩]/g, c => String(c.charCodeAt(0) & 15));
+const cal = new Intl.DateTimeFormat('en-u-ca-persian-nu-latn', {year:'numeric', month:'2-digit', day:'2-digit', timeZone:'UTC'});
+function jalali(ms) {
+  const p = Object.fromEntries(cal.formatToParts(ms).map(x => [x.type,x.value]));
+  return [p.year.padStart(4,'0'),p.month,p.day].join('/');
+}
+function day(s) {
+  const m = /^(1\d{3})[/-](\d{1,2})[/-](\d{1,2})$/.exec(latin(s).trim());
+  if (!m) throw Error('تاریخ شمسی را مانند ۱۴۰۵/۰۹/۱۶ وارد کنید.');
+  const [y,mo,d] = m.slice(1).map(Number);
+  const target = [m[1],String(mo).padStart(2,'0'),String(d).padStart(2,'0')].join('/');
+  let low = Date.UTC(y+621,2,15)/86400000, high = low+380;
+  while(low <= high){
+    const mid = Math.floor((low+high)/2), value = jalali(mid*86400000);
+    if(value === target) return {text:target, index:mid};
+    if(value < target) low = mid+1; else high = mid-1;
+  }
+  throw Error('تاریخ شمسی نامعتبر است.');
+}
+const today = () => jalali(Date.UTC(...[new Date().getFullYear(),new Date().getMonth(),new Date().getDate()]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const filename = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-');
+const clone = x => structuredClone(x);
+const enc = new TextEncoder(), dec = new TextDecoder('utf-8',{fatal:true});
+const crcTable = Uint32Array.from({length:256},(_,i)=>{
+  for(let k=0;k<8;k++) i=(i>>>1)^((i&1)?0xedb88320:0);
+  return i;
+});
+function crc(b){
+  let x=0xffffffff;
+  for(const a of b) x=(x>>>8)^crcTable[(x^a)&255];
+  return (x^0xffffffff)>>>0;
+}
+async function zip(entries){
+  let offset=0, size=0;
+  const local=[], central=[];
+  for(const [name,input] of entries){
+    const n=enc.encode(name), b=input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input;
+    if(offset+b.length>0x7fffffff || entries.size>65535) throw Error('حجم آرشیو بیش از ظرفیت خروجی است.');
+    const l=new Uint8Array(30+n.length), c=new Uint8Array(46+n.length);
+    const lv=new DataView(l.buffer), cv=new DataView(c.buffer), hash=crc(b);
+    lv.setUint32(0,0x04034b50,true); lv.setUint16(4,20,true); lv.setUint16(6,2048,true);
+    lv.setUint16(12,33,true); lv.setUint32(14,hash,true); lv.setUint32(18,b.length,true); lv.setUint32(22,b.length,true); lv.setUint16(26,n.length,true); l.set(n,30);
+    cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true); cv.setUint16(8,2048,true);
+    cv.setUint16(14,33,true); cv.setUint32(16,hash,true); cv.setUint32(20,b.length,true); cv.setUint32(24,b.length,true); cv.setUint16(28,n.length,true); cv.setUint32(42,offset,true); c.set(n,46);
+    local.push(l,b); central.push(c); offset+=l.length+b.length; size+=c.length;
+  }
+  const end=new Uint8Array(22), v=new DataView(end.buffer);
+  v.setUint32(0,0x06054b50,true); v.setUint16(8,entries.size,true); v.setUint16(10,entries.size,true); v.setUint32(12,size,true); v.setUint32(16,offset,true);
+  return new Blob([...local,...central,end],{type:'application/zip'});
+}
+async function unzip(blob){
+  const b=new Uint8Array(await blob.arrayBuffer()), v=new DataView(b.buffer), out=new Map();
+  const u=(i)=>v.getUint16(i,true), w=(i)=>v.getUint32(i,true);
+  const check=(ok)=>{if(!ok) throw Error('ZIP خراب یا ناسازگار است. ZIP خروجی سامانه را وارد کنید.');};
+  let e=b.length-22;
+  while(e>=0 && e>=b.length-65557 && (w(e)!==0x06054b50 || e+22+u(e+20)!==b.length)) e--;
+  check(e>=0 && e>=b.length-65557 && !u(e+4) && !u(e+6) && u(e+8)===u(e+10));
+  let p=w(e+16);
+  check(p+w(e+12)===e);
+  const start=p;
+  for(let i=0;i<u(e+10);i++){
+    check(p+46<=e && w(p)===0x02014b50 && !(u(p+8)&1) && !u(p+10));
+    const n=u(p+28), next=p+46+n+u(p+30)+u(p+32), o=w(p+42), size=w(p+24);
+    check(next<=e && size===w(p+20) && o+30<=start && w(o)===0x04034b50);
+    const name=dec.decode(b.subarray(p+46,p+46+n)), from=o+30+u(o+26)+u(o+28);
+    check(from+size<=start && !out.has(name) && name && !name.includes('..') && !name.startsWith('/') && !name.includes('\\'));
+    const bytes=b.slice(from,from+size);
+    check(crc(bytes)===w(p+16)); out.set(name,bytes); p=next;
+  }
+  check(p===e); return out;
+}
+function jsonEntry(map,name){
+  if(!map.has(name)) throw Error('فایل '+name+' در ZIP وجود ندارد.');
+  try{return JSON.parse(dec.decode(map.get(name)));}
+  catch{throw Error('محتوای '+name+' معتبر نیست.');}
+}
+const groups = {
+  labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
+  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
+  materials:{title:'مصالح',fields:[['name','نام مصالح'],['quantity','مقدار','num'],['unit','واحد'],['event','نوع رویداد',['ورود','خروج','مورد انتظار']],['delivery','تاریخ یا توضیح تحویل']]},
+  stops:{title:'توقف کار',fields:[['reason','علت توقف'],['start','ساعت شروع','time'],['end','ساعت پایان','time'],['description','توضیح']]},
+  issues:{title:'موانع و درخواست‌ها',fields:[['section','بخش',['نیروی انسانی','فعالیت‌ها','مصالح','تجهیزات','ایمنی','سایر']],['kind','نوع',['مانع','درخواست']],['description','شرح'],['followUp','اقدام یا پیگیری موردنیاز']]}
+};
+function number(s,integer=false){
+  const raw=latin(s).trim().replace('٫','.');
+  if(!raw) return null;
+  const n=Number(raw);
+  if(!/^\d+(?:\.\d+)?$/.test(raw) || !Number.isFinite(n) || n>Number.MAX_SAFE_INTEGER || (integer&&!Number.isSafeInteger(n))) throw Error('عدد نامعتبر است.');
+  return n;
+}
+function report(raw){
+  if(raw?.version!==1 || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(raw.project?.id) || typeof raw.project?.name!=='string' || !raw.project.name.trim()) throw Error('ساختار گزارش یا شناسهٔ پروژه ناسازگار است.');
+  if(!['کاری','تعطیل'].includes(raw.status)) throw Error('وضعیت روز نامعتبر است.');
+  const clean={version:1,project:{id:raw.project.id,name:raw.project.name}, date:day(raw.date).text,status:raw.status, closedReason:String(raw.closedReason??''),notes:String(raw.notes??'')};
+  if(typeof raw.project.manager==='string'&&raw.project.manager.trim())clean.project.manager=raw.project.manager.trim();
+  if(raw.formFields && typeof raw.formFields==='object') clean.formFields=clone(raw.formFields);
+  for(const [key,g] of Object.entries(groups)){
+    if(key==='issues' && raw[key]===undefined){clean[key]=[];continue;}
+    if(!Array.isArray(raw[key])) throw Error('بخش '+g.title+' نامعتبر است.');
+    clean[key]=raw[key].map(row=>{
+      if(!row || typeof row!=='object' || Array.isArray(row)) throw Error('یکی از ردیف‌های '+g.title+' نامعتبر است.');
+      return Object.fromEntries(g.fields.map(([id,label,type])=>{
+        let val=String(row[id]??'').trim();
+        try {
+          if(type==='int'||type==='num') val=number(val,type==='int');
+          if(Array.isArray(type) && val && !type.includes(val)) throw Error();
+          if(type==='time' && val && !/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) throw Error();
+        } catch {throw Error(g.title+'، '+label+' نامعتبر است.');}
+        return [id,val];
+      }));
+    }).filter(row=>Object.values(row).some(x=>x!==''&&x!==null));
+  }
+  return clean;
+}
+function formalText(text){
+  let value=text.trim().replace(/[ييك]/g,c=>c==='ك'?'ک':'ی').replace(/[ \t]+/g,' ');
+  const substitutions=[
+    [/دست\s+ما\s+نرسید/gu,'به کارگاه تحویل نشد'],
+    [/نرسیده\s+دستمون/gu,'به کارگاه تحویل نشده است'],
+    [/می[‌ ]?خوایم/gu,'درخواست داریم'],
+    [/نتونستیم/gu,'امکان انجام کار را نداشتیم'],
+    [/رو تموم کردیم/gu,'را تکمیل کردیم'],
+    [/تموم شد/gu,'تکمیل شد'],
+    [/بخاطر/gu,'به‌دلیل'],
+    [/واسه/gu,'برای'],
+    [/اینا/gu,'این موارد']
+  ];
+  for(const [pattern,replacement] of substitutions)value=value.replace(pattern,replacement);
+  return value && !/[.!؟?؛…]$/.test(value)?value+'.':value;
+}
+const imgTypes=['image/jpeg','image/png','image/webp','image/gif','image/avif','image/heic','image/heif'];
+async function makeReport(data,photos){
+  const r=report(data), files=new Map();
+  r.photos=photos.map(({name,type,blob},i)=>{
+    if(!imgTypes.includes(type) || !blob.size) throw Error('فرمت عکس پشتیبانی نمی‌شود.');
+    const path='photos/'+(i+1)+'.'+type.split('/')[1]; files.set(path,blob);
+    return {path,name,type};
+  });
+  files.set('report.json',enc.encode(JSON.stringify(r)));
+  return zip(files);
+}
+async function readReport(file){
+  const entries=await unzip(file), raw=jsonEntry(entries,'report.json'), data=report(raw);
+  if(!Array.isArray(raw.photos)) throw Error('فهرست عکس‌ها نامعتبر است.');
+  const used=new Set();
+  const photos=raw.photos.map(({path,name,type})=>{
+    if(!/^photos\/\d+\.[a-z]+$/.test(path) || !imgTypes.includes(type) || !entries.get(path)?.length || used.has(path)) throw Error('یکی از عکس‌های گزارش در ZIP سالم یا موجود نیست.');
+    used.add(path); return {name:String(name),type,blob:new Blob([entries.get(path)],{type})};
+  });
+  return {data,photos};
+}
+function database(kind){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('karghah-'+kind+'-v1',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('records');
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+    req.onblocked=()=>reject(Error('نسخهٔ دیگری از سامانه باز است.'));
+  });
+}
+function dbAction(db,key,value){
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('records',value===undefined?'readonly':'readwrite'), store=tx.objectStore('records');
+    const req=value===undefined?store.get(key):store.put(value,key);
+    tx.oncomplete=()=>resolve(req.result);
+    tx.onabort=tx.onerror=()=>reject(tx.error||req.error);
+  });
+}
+function download(blob,name){
+  const url=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=url; a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+const fmt = n => n===null || n===undefined || n==='' ? '—' : typeof n==='number' ? n.toLocaleString('fa-IR',{maximumFractionDigits:8}) : String(n);
+const photoURLs=[];
+function photoHtml(photos,editable=false){
+  while(photoURLs.length) URL.revokeObjectURL(photoURLs.pop());
+  return photos.map((photo,i)=>{
+    const url=URL.createObjectURL(photo.blob); photoURLs.push(url);
+    return '<figure><img alt="'+esc(photo.name)+'" src="'+url+'"><figcaption>'+esc(photo.name)+(editable?' <button type="button" class="quiet" data-remove-photo="'+i+'">حذف</button>':'')+'</figcaption></figure>';
+  }).join('');
+}
+
+const textInput=(id,value,type)=> '<input data-field="'+id+'" '+(type==='time'?'type="time"':type==='int'||type==='num'?'inputmode="'+(type==='int'?'numeric':'decimal')+'" dir="ltr"':'')+' value="'+esc(value)+'">';
+const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
+const field=(label,control)=>'<label>'+label+control+'</label>';
+function dictated(id,label,value){
+  return '<div>'+field(label,'<textarea data-field="'+id+'">'+esc(value)+'</textarea>')+
+    '<div class="bar"><button type="button" class="quiet" data-dictate>دیکتهٔ فارسی</button><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button></div><p class="status" role="status"></p></div>';
+}
+function editor(container,data,photos,{step=-1,mobile=false}={},onChange=()=>{}){
+  const contractors=[...new Set(data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean))];
+  function rowField(key,row,id,label,type){
+    if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
+    if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
+    return field(label,Array.isArray(type)?choose(id,row[id],type):textInput(id,row[id],type));
+  }
+  const sections=[];
+  const projectFields=mobile?
+    '<h2>مشخصات پروژه</h2><div class="grid">'+
+    field('نام کارگاه','<input required data-project-field="name" value="'+esc(data.project.name)+'">')+
+    field('نام مدیر پروژه','<input required data-project-field="manager" value="'+esc(data.project.manager)+'">')+
+    field('شناسهٔ پروژه','<input required dir="ltr" spellcheck="false" autocapitalize="off" data-project-field="id" value="'+esc(data.project.id)+'">')+
+    '</div>':'';
+  sections.push('<section data-step="0">'+projectFields+'<h2 class="day-heading">مشخصات روز</h2><div class="grid">'+
+    field('تاریخ شمسی', '<input dir="ltr" inputmode="text" placeholder="۱۴۰۵/۰۹/۱۶" data-field="date" value="'+esc(data.date)+'">')+
+    field('وضعیت روز',choose('status',data.status,['کاری','تعطیل'],false))+
+    field('علت تعطیلی',textInput('closedReason',data.closedReason))+'</div></section>');
+  Object.entries(groups).forEach(([key,g],i)=>{
+    const rows=(data[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
+    const help=mobile&&key==='activities'?'<p class="status">نام پیمانکار را در مرحلهٔ نیروی انسانی ثبت کنید. برای دیکته از دکمهٔ دیکتهٔ فارسی یا میکروفون کیبورد گوشی استفاده کنید.</p>':'';
+    sections.push('<section data-step="'+(i+1)+'"><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">افزودن ردیف</button></section>');
+  });
+  sections.push('<section data-step="'+(Object.keys(groups).length+1)+'"><h2>توضیحات و عکس‌ها</h2>'+field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>')+
+    (mobile?'<div class="grid bar">'+field('انتخاب از گالری','<input type="file" accept="image/*" multiple data-photo>')+field('گرفتن عکس','<input type="file" accept="image/*" capture="environment" data-photo>')+'</div>':'')+
+    '<div class="photos">'+photoHtml(photos,mobile)+'</div></section>');
+  container.innerHTML=sections.join('');
+  for(const section of container.querySelectorAll('[data-step]')) section.hidden=step!==-1 && Number(section.dataset.step)!==step;
+  container.oninput=e=>{
+    const projectField=e.target.dataset.projectField;
+    if(projectField){
+      data.project[projectField]=e.target.value;
+      onChange();
+      return;
+    }
+    const {field:id}=e.target.dataset;
+    if(!id) return;
+    const row=e.target.closest('[data-group]');
+    (row?data[row.dataset.group][row.dataset.index]:data)[id]=e.target.value;
+    onChange();
+  };
+  container.onclick=e=>{
+    const b=e.target.closest('button');
+    if(!b) return;
+    if(b.hasAttribute('data-polish')||b.hasAttribute('data-dictate')){
+      const input=b.parentElement.parentElement.querySelector('textarea');
+      const message=b.parentElement.nextElementSibling;
+      const update=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+      if(b.hasAttribute('data-polish')){update(formalText(input.value));return;}
+      const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+      if(!Speech){message.textContent='از میکروفون کیبورد فارسی گوشی یا تایپ استفاده کنید.';return;}
+      try{
+        const recognition=new Speech();
+        recognition.lang='fa-IR';
+        recognition.onresult=event=>{
+          if(input.isConnected)update(formalText([input.value.trim(),event.results[0][0].transcript.trim()].filter(Boolean).join(' ')));
+          message.textContent='متن دیکته را بازبینی کنید.';
+        };
+        recognition.onerror=()=>{message.textContent='دیکته در دسترس نبود. میکروفون کیبورد گوشی را امتحان کنید.';};
+        recognition.onend=()=>{b.disabled=false;};
+        recognition.start();b.disabled=true;message.textContent='در حال گوش دادن…';
+      }catch{message.textContent='دیکته در دسترس نبود. میکروفون کیبورد گوشی را امتحان کنید.';}
+      return;
+    }
+    const {add,delete:del,index,removePhoto}=b.dataset;
+    if(add) (data[add]??=[]).push({});
+    else if(del) data[del].splice(Number(index),1);
+    else if(removePhoto!==undefined) photos.splice(Number(removePhoto),1);
+    else return;
+    onChange(); editor(container,data,photos,{step,mobile},onChange);
+    if(add) [...container.querySelectorAll('[data-group="'+add+'"]')].at(-1)?.querySelector('input')?.focus();
+  };
+  container.onchange=e=>{
+    if(!e.target.hasAttribute('data-photo')) return;
+    const skipped=[];
+    for(const file of e.target.files){
+      const ext=file.name.split('.').at(-1).toLowerCase();
+      const type=file.type || (ext==='jpg'?'image/jpeg':'image/'+ext);
+      if(!imgTypes.includes(type) || !file.size){skipped.push(file.name);continue;}
+      photos.push({name:file.name,type,blob:file});
+    }
+    onChange(); editor(container,data,photos,{step,mobile},onChange);
+    if(skipped.length) alert('این عکس‌ها اضافه نشدند: '+skipped.join('، '));
+  };
+}
+function table(headers,rows){
+  return rows.length?'<div class="table"><table><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(fmt(x))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="status">ردیفی ثبت نشده است.</p>';
+}
+function detail(r,{notes=true}={}){
+  return '<p>'+esc(r.date)+' | '+esc(r.status)+(r.closedReason?' | '+esc(r.closedReason):'')+'</p>'+
+    Object.entries(groups).map(([key,g])=>'<h3>'+g.title+'</h3>'+table(g.fields.map(f=>f[1]),(r[key]??[]).map(row=>g.fields.map(f=>row[f[0]])))).join('')+
+    (notes&&r.notes?'<h3>توضیحات</h3><p class="wrap">'+esc(r.notes)+'</p>':'');
+}
+function summary(r,photos=[],printFull=false){
+  const css='*{box-sizing:border-box}body{margin:0;background:#edf3f2;color:#172a2d;font:16px/1.8 Tahoma,Arial,sans-serif}header,main{padding:1.1rem max(1rem,calc((100% - 58rem)/2))}header{color:white;background:#123a38;border-bottom:5px solid #d6aa59}h1{font-size:clamp(1.3rem,5vw,2rem)}.table{overflow:auto}table{width:100%;border-collapse:collapse;background:white}td,th{text-align:right;padding:.45rem;border-bottom:1px solid #bacdca}th{background:#dcebe8}button{font:inherit;padding:.45rem .85rem;border:0;border-radius:.5rem;background:#075b50;color:white;cursor:pointer}img{max-width:220px;max-height:180px}.wrap{white-space:pre-wrap}@media print{body,header{background:white;color:black}header,main{padding:0}button{display:none}tr,figure{break-inside:avoid}.table{overflow:visible}}';
+  const heading=printFull?'گزارش روزانهٔ کارگاه':'خلاصهٔ مدیریتی روزانه';
+  return '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+heading+' | '+esc(r.project.name)+'</title><style>'+css+'</style><header><div>'+heading+'</div><h1>'+esc(r.project.name)+'</h1></header><main><button type="button" onclick="window.print()">چاپ / ذخیره به PDF</button>'+detail(r,{notes:printFull})+(printFull?photos.map(p=>'<figure><img alt="'+esc(p.name)+'" src="'+esc(p.url)+'"><figcaption>'+esc(p.name)+'</figcaption></figure>').join(''):'')+'</main></html>';
+}
+
+const project=JSON.parse(document.querySelector('#project').textContent);
+const blank=(profile=project)=>({version:1,project:{...profile},date:today(),status:'کاری',closedReason:'',notes:'',labor:[],activities:[],materials:[],stops:[],issues:[]});
+let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile;
+const by=id=>document.getElementById(id);
+const labels=['مشخصات پروژه و روز',...Object.values(groups).map(x=>x.title),'توضیحات و عکس‌ها','پیش‌نمایش'];
+function showProject(){
+  const id=draft.project.id.trim(),name=draft.project.name.trim();
+  by('project-name').textContent=name||'گزارش روزانه کارگاه';
+  by('today').textContent=id?'شناسهٔ پروژه · '+id:'';
+  document.title=by('project-name').textContent+' | مدیر پروژه';
+}
+function changed(){
+  showProject();
+  cachedFile=undefined; by('share').hidden=true;
+  const n=++revision;
+  if(!db){by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج از صفحه ZIP را دانلود کنید.';return;}
+  const snapshot=clone({draft,photos});
+  by('save').textContent='در حال ذخیرهٔ پیش‌نویس…';
+  saveQueue=saveQueue.then(()=>dbAction(db,project.id,snapshot)).then(()=>{
+    if(n===revision) by('save').textContent='پیش‌نویس و عکس‌ها روی این دستگاه ذخیره شدند.';
+  }).catch(()=>{if(n===revision) by('save').textContent='ذخیره انجام نشد. فضای مرورگر را بررسی کنید و ZIP را دانلود کنید.';});
+}
+function render(){
+  showProject();
+  const preview=step===labels.length-1;
+  by('step-name').textContent=labels[step]+' · '+(step+1).toLocaleString('fa-IR')+' از '+labels.length.toLocaleString('fa-IR');
+  by('progress').max=labels.length;
+  by('progress').value=step+1;
+  by('edit').hidden=preview; by('preview').hidden=!preview;
+  by('back').disabled=step===0;
+  by('next').hidden=preview;
+  if(preview){
+    try{
+      const data=report(draft);
+      by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · مدیر پروژه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+detail(data)+'<div class="photos">'+photoHtml(photos)+'</div>';
+      by('download').disabled=false;
+    } catch(e){by('preview-detail').textContent=e.message;by('download').disabled=true;}
+  } else editor(by('edit'),draft,photos,{step,mobile:true},changed);
+}
+function move(delta){
+  if(delta>0&&step===0){
+    try {
+      day(draft.date);
+      if(!draft.project.name.trim()||!draft.project.manager?.trim())throw Error('نام کارگاه و نام مدیر پروژه را وارد کنید.');
+      if(!/^[a-z0-9][a-z0-9-]{0,62}$/.test(draft.project.id.trim()))throw Error('شناسهٔ پروژه را با حروف کوچک انگلیسی، عدد یا خط تیره وارد کنید.');
+      for(const key of ['name','manager','id'])draft.project[key]=draft.project[key].trim();
+      changed();
+    } catch(e){by('message').textContent=e.message;return;}
+  }
+  by('message').textContent=''; step+=delta; render();
+}
+by('back').onclick=()=>move(-1);
+by('next').onclick=()=>move(1);
+by('download').onclick=async()=>{
+  by('message').textContent='در حال ساخت ZIP…'; by('download').disabled=true;
+  try{
+    const blob=await makeReport(draft,photos), name=filename(draft.project.name+'_'+day(draft.date).text)+'.zip';
+    cachedFile=new File([blob],name,{type:'application/zip'});
+    download(cachedFile,name);
+    by('share').hidden=!navigator.canShare?.({files:[cachedFile]});
+    by('message').textContent='ZIP آماده شد. آن را از پوشهٔ دانلود در گروه تلگرام ارسال کنید.';
+  }catch(e){by('message').textContent=e.message;}finally{by('download').disabled=false;}
+};
+by('share').onclick=async()=>{
+  try{await navigator.share({files:[cachedFile]});}catch(e){if(e.name!=='AbortError')by('message').textContent='اشتراک‌گذاری ممکن نشد. از فایل دانلودشده استفاده کنید.';}
+};
+by('reset').onclick=()=>{
+  if(!confirm('پیش‌نویس و عکس‌های این پروژه پاک شوند؟')) return;
+  draft=blank(draft.project);photos=[];step=0;by('message').textContent='';changed();render();
+};
+(async()=>{
+  try{
+    db=await database('mobile');
+    const saved=await dbAction(db,project.id);
+    if(saved){draft=saved.draft;draft.project={...project,...saved.draft.project};photos=saved.photos;}
+    by('save').textContent=saved?'پیش‌نویس محلی بازیابی شد.':'پیش‌نویس روی این دستگاه ذخیره می‌شود.';
+  }catch{db=undefined;by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج ZIP را دانلود کنید.';}
+  by('loading').hidden=true; by('app').hidden=false; render();
+})();
+if(location.protocol==='file:' || !('serviceWorker' in navigator)){
+  by('offline').textContent='بازگشایی آفلاین لینک به میزبانی HTTPS و مرورگر سازگار نیاز دارد.';
+}else{
+  const fallback=setTimeout(()=>{if(!navigator.serviceWorker.controller) by('offline').textContent='آماده‌سازی آفلاین هنوز تأیید نشده است.';},7000);
+  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async(reg)=>{
+    const channel=new MessageChannel();
+    channel.port1.onmessage=e=>{
+      clearTimeout(fallback);
+      by('offline').textContent=e.data?'فرم برای بازگشایی آفلاین آماده است.':'آماده‌سازی آفلاین انجام نشد.';
+      channel.port1.close();
+    };
+    (reg.active).postMessage({page:location.href},[channel.port2]);
+  }).catch(()=>{clearTimeout(fallback);by('offline').textContent='مرورگر اجازهٔ آماده‌سازی آفلاین را نداد.';});
+}
+</script>
+</body></html>
