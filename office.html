@@ -20,9 +20,9 @@ details{margin-top:1rem}summary{cursor:pointer}.row-details{margin-top:.65rem}
 <p id="message" class="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
 <section class="project-top"><h2>پروژه‌های فعال</h2><div id="projects" class="projects"></div>
-<details><summary>تعریف کارگاه و مسئول پروژه</summary><form id="project-form">
+<details><summary>تعریف کارگاه و سرپرست کارگاه</summary><form id="project-form">
 <div class="grid"><label>شناسه‌ی پروژه در فرم سرپرست<input id="project-id" dir="ltr" required pattern="[a-z0-9][a-z0-9\-]{0,62}"></label>
-<label>نام کارگاه<input id="project-name" required></label><label>نام مدیر پروژه یا سرپرست<input id="project-manager"></label></div>
+<label>نام کارگاه<input id="project-name" required></label><label>نام سرپرست کارگاه<input id="project-manager"></label></div>
 <div class="bar"><button type="submit" class="quiet">ذخیره‌ی مشخصات کارگاه</button><button type="button" class="quiet" id="new-project">تعریف کارگاه جدید</button></div></form></details>
 </section>
 <div class="desk">
@@ -320,7 +320,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
     field('نام کارگاه','<input readonly value="'+esc(data.project.name)+'">')+
     field('کد پروژه','<input readonly dir="ltr" value="'+esc(data.project.id)+'">')+
-    field('نام و نام خانوادگی مدیر پروژه','<input readonly value="'+esc(data.project.manager)+'">')+
+    field('نام و نام خانوادگی سرپرست کارگاه','<input readonly value="'+esc(data.project.manager)+'">')+
     '</div>':'';
   const weatherFields=mobile?
     '<h2 class="day-heading">وضعیت جوی</h2><div class="grid">'+
@@ -816,7 +816,7 @@ function worksheetXml(headers,rows){
     '<sheetData>'+sheetRows+'</sheetData><autoFilter ref="A1:'+last+'"/></worksheet>');
 }
 function reportWorkbookSheets(reports){
-  const summary={title:'مشخصات روزها',headers:['تاریخ شمسی','پروژه','کد پروژه','مدیر پروژه','نوع روز','علت تعطیلی',
+  const summary={title:'مشخصات روزها',headers:['تاریخ شمسی','پروژه','کد پروژه','سرپرست کارگاه','نوع روز','علت تعطیلی',
     'وضعیت جوی','کمترین دما (°C)','بیشترین دما (°C)','توضیحات روز'],rows:[]};
   const sections=new Map();
   for(const r of reports){
@@ -937,7 +937,7 @@ function show(){
   by('review-date').textContent='تاریخ: '+persianDate(r.data.date);
   by('review-day').textContent='نوع روز: '+r.data.status;
   by('review-manager').hidden=!projectManager(r.data);
-  by('review-manager').textContent='مسئول پروژه: '+displayFa(projectManager(r.data));
+  by('review-manager').textContent='سرپرست کارگاه: '+displayFa(projectManager(r.data));
   by('overview').innerHTML=managerOverview(r.data);
   by('photos').innerHTML=photoHtml(r.photos);
   by('no-photos').hidden=r.photos.length>0;
@@ -1133,7 +1133,7 @@ by('restore').onchange=e=>{
     show();await folderLabel();
   });
 };
-const caption=r=>'تاریخ: '+persianDate(r.date)+' | نوع روز: '+r.status+(projectManager(r)?' | مسئول پروژه: '+projectManager(r):'');
+const caption=r=>'تاریخ: '+persianDate(r.date)+' | نوع روز: '+r.status+(projectManager(r)?' | سرپرست کارگاه: '+projectManager(r):'');
 const exportName=(r,period,extension)=>filename(projectName(r)+'_'+period.replaceAll('/','-'))+'.'+extension;
 const dailyPdf=r=>managerPdf(projectName(r),caption(r),managerOverview(r));
 const exportFormats={
