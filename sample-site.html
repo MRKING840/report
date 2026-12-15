@@ -24,8 +24,10 @@
   <div id="step-name"></div><progress id="progress" max="7" value="1" aria-label="پیشرفت تکمیل فرم"></progress>
   <div id="edit"></div>
   <section id="preview" hidden>
-    <h2>پیش‌نمایش گزارش</h2><div id="preview-detail"></div>
-    <div class="bar"><button id="download" type="button">دانلود ZIP گزارش روزانه</button><button id="share" type="button" class="quiet" hidden>اشتراک‌گذاری ZIP</button></div>
+    <h2>پیش‌نمایش گزارش</h2>
+    <div class="bar"><button id="share" type="button" hidden disabled>اشتراک‌گذاری مستقیم ZIP</button><button id="download" type="button" disabled>دانلود ZIP گزارش</button></div>
+    <p id="zip-status" class="status" role="status"></p>
+    <div id="preview-detail"></div>
   </section>
   <p id="message" class="status" role="status"></p>
   <div class="bar"><button id="next" type="button">بعدی</button><button id="back" class="quiet" type="button">قبلی</button><button id="reset" class="quiet" type="button">شروع گزارش تازه</button></div>
@@ -602,8 +604,13 @@ function render(){
     try{
       const data=reportData();
       by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · سرپرست کارگاه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+mobileDetails(data.formFields)+detail(data,{reportGroups:previewGroups})+'<div class="photos">'+photoHtml(photos)+'</div>';
-      by('download').disabled=false;
-    } catch(e){by('preview-detail').textContent=e.message;by('download').disabled=true;}
+      prepareZip(data);
+    } catch(e){
+      by('preview-detail').textContent=e.message;
+      by('download').disabled=true;
+      by('share').hidden=true;
+      by('zip-status').textContent='';
+    }
   } else editor(by('edit'),draft,photos,{step,mobile:true,projectList},changed);
 }
 function move(delta){
@@ -622,18 +629,48 @@ function move(delta){
 }
 by('back').onclick=()=>move(-1);
 by('next').onclick=()=>move(1);
-by('download').onclick=async()=>{
-  by('message').textContent='در حال ساخت ZIP…'; by('download').disabled=true;
+async function prepareZip(data){
+  const version=revision;
+  const status=by('zip-status'), share=by('share'), save=by('download');
+  share.disabled=save.disabled=true;
+  share.hidden=typeof navigator.share!=='function';
+  status.textContent='در حال آماده‌سازی فایل ZIP…';
   try{
-    const data=reportData(), blob=await makeReport(data,photos), name=filename(data.project.name+'_'+data.date)+'.zip';
-    cachedFile=new File([blob],name,{type:'application/zip'});
-    download(cachedFile,name);
-    by('share').hidden=!navigator.canShare?.({files:[cachedFile]});
-    by('message').textContent='ZIP آماده شد. آن را از پوشهٔ دانلود در گروه تلگرام ارسال کنید.';
-  }catch(e){by('message').textContent=e.message;}finally{by('download').disabled=false;}
+    if(!cachedFile){
+      const blob=await makeReport(data,[...photos]);
+      if(version!==revision)return;
+      const name=filename(data.project.name+'_'+data.date)+'.zip';
+      cachedFile=new File([blob],name,{type:'application/zip'});
+    }
+    const supported=typeof navigator.share==='function'&&Boolean(navigator.canShare?.({files:[cachedFile]}));
+    share.hidden=share.disabled=!supported;
+    save.classList.toggle('quiet',supported);
+    save.disabled=false;
+    status.textContent=supported?'برنامهٔ مقصد را از منوی اشتراک‌گذاری گوشی انتخاب کنید.':
+      'این مرورگر اشتراک‌گذاری مستقیم ZIP را پشتیبانی نمی‌کند. فایل را با دکمهٔ دانلود بگیرید.';
+  }catch(e){
+    if(version!==revision)return;
+    share.hidden=true;
+    save.classList.remove('quiet');
+    save.disabled=false;
+    status.textContent='آماده‌سازی فایل انجام نشد. برای تلاش دوباره «دانلود ZIP گزارش» را بزنید. '+e.message;
+  }
+}
+by('download').onclick=async()=>{
+  const version=revision;
+  if(!cachedFile)await prepareZip(reportData());
+  if(version!==revision||!cachedFile)return;
+  download(cachedFile,cachedFile.name);
+  by('zip-status').textContent='دانلود فایل ZIP شروع شد.';
 };
 by('share').onclick=async()=>{
-  try{await navigator.share({files:[cachedFile]});}catch(e){if(e.name!=='AbortError')by('message').textContent='اشتراک‌گذاری ممکن نشد. از فایل دانلودشده استفاده کنید.';}
+  if(!cachedFile)return;
+  const button=by('share'),version=revision;
+  button.disabled=true;
+  try{await navigator.share({files:[cachedFile]});}
+  catch(e){
+    if(version===revision&&e.name!=='AbortError')by('zip-status').textContent='اشتراک‌گذاری مستقیم ممکن نشد. می‌توانید ZIP را از همین صفحه دانلود کنید.';
+  }finally{if(version===revision)button.disabled=false;}
 };
 by('reset').onclick=()=>{
   if(!confirm('پیش‌نویس، مشخصات پروژه و عکس‌های این گزارش پاک شوند؟'))return;
