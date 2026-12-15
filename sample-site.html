@@ -320,7 +320,7 @@ const mobileReportStages=[
   ...['activities','materials'].map(key=>({title:groups[key].title,groups:[key]})),
   {title:mobileReportGroups.equipment.title,groups:['equipment']},
   ...['stops','issues'].map(key=>({title:groups[key].title,groups:[key]})),
-  {title:'توضیحات و عکس‌ها'},
+  {title:'عکس‌های مرتبط با فعالیت‌های انجام‌شده'},
   {title:'پیش‌نمایش'}
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
@@ -365,7 +365,9 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
   groupStages.forEach((stage,i)=>sections.push('<section data-step="'+(i+1)+'">'+stage.map(groupForm).join('<hr>')+'</section>'));
-  sections.push('<section data-step="'+(groupStages.length+1)+'"><h2>توضیحات و عکس‌ها</h2>'+field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>')+
+  const photoTitle=mobile?mobileReportStages.at(-2).title:'توضیحات و عکس‌ها';
+  sections.push('<section data-step="'+(groupStages.length+1)+'"><h2>'+photoTitle+'</h2>'+
+    (mobile?'':field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>'))+
     (mobile?'<div class="grid bar">'+field('انتخاب از گالری','<input type="file" accept="image/*" multiple data-photo>')+field('گرفتن عکس','<input type="file" accept="image/*" capture="environment" data-photo>')+'</div>':'')+
     '<div class="photos">'+photoHtml(photos,mobile)+'</div></section>');
   container.innerHTML=sections.join('');
@@ -733,7 +735,7 @@ function imagePdf(images,pixelWidth,pixelHeight){
 
 const {id:formId,projects:embeddedProjects}=JSON.parse(document.querySelector('#project').textContent);
 const emptyProject=()=>({id:'',name:'',manager:''});
-const blank=()=>({version:1,project:emptyProject(),date:today(),status:'کاری',closedReason:'',notes:'',labor:[],activities:[],materials:[],stops:[],issues:[],
+const blank=()=>({version:1,project:emptyProject(),date:today(),status:'کاری',closedReason:'',labor:[],activities:[],materials:[],stops:[],issues:[],
   formFields:{weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
 let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile, reviewFile, savedDraft, projectList=[];
 const by=id=>document.getElementById(id);
@@ -789,18 +791,13 @@ function reportRows(key){
     return row;
   });
 }
-function reportNotes(){
-  const notes=draft.notes.trim();
-  if(!notes)throw Error('توضیحات را وارد کنید. اگر توضیحی نیست، بنویسید «ندارد».');
-  return notes;
-}
 const previewGroups=Object.fromEntries(Object.keys(groups).map(key=>[key,mobileGroup(key)]));
 function reportData(){
   const day=reportDay();
   const formFields={...weatherData(draft.formFields)};
   for(const key of Object.keys(mobileReportGroups))formFields[key]=reportRows(key);
   const rows=Object.fromEntries(Object.keys(groups).map(key=>[key,reportRows(key)]));
-  return report({...draft,...day,...rows,notes:reportNotes(),formFields});
+  return report({...draft,...day,...rows,notes:'',formFields});
 }
 function mobileDetails(fields){
   const weather=[
@@ -868,7 +865,6 @@ function move(delta){
         changed();
       }
       for(const key of mobileReportStages[step].groups??[])reportRows(key);
-      if(step===labels.length-2)reportNotes();
     } catch(e){by('message').textContent=e.message;return;}
   }
   by('message').textContent=''; step+=delta; render();
