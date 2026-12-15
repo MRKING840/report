@@ -19,7 +19,8 @@ details{margin-top:1rem}summary{cursor:pointer}.row-details{margin-top:.65rem}
 <main class="office">
 <p id="message" class="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
-<section class="project-top"><h2>پروژه‌های فعال</h2><div id="projects" class="projects"></div>
+<section class="project-top"><h2>پروژه‌های فعال</h2><p id="catalog-status" class="status" role="status"></p><div id="projects" class="projects"></div>
+<div class="bar"><a href="https://github.com/MRKING840/report/edit/main/projects.json" target="_blank" rel="noopener noreferrer">ویرایش فهرست مرکزی پروژه‌ها</a></div>
 <details><summary>تعریف کارگاه و سرپرست کارگاه</summary><form id="project-form">
 <div class="grid"><label>شناسه‌ی پروژه در فرم سرپرست<input id="project-id" dir="ltr" required pattern="[a-z0-9][a-z0-9\-]{0,62}"></label>
 <label>نام کارگاه<input id="project-name" required></label><label>نام سرپرست کارگاه<input id="project-manager"></label></div>
@@ -227,6 +228,39 @@ function photoHtml(photos,editable=false){
     const url=URL.createObjectURL(photo.blob); photoURLs.push(url);
     return '<figure><img alt="'+esc(photo.name)+'" src="'+url+'"><figcaption>'+esc(photo.name)+(editable?' <button type="button" class="quiet" data-remove-photo="'+i+'">حذف</button>':'')+'</figcaption></figure>';
   }).join('');
+}
+
+function validateCatalog(value){
+  if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
+  const ids=new Set();
+  return value.map(item=>{
+    if(typeof item?.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(item.id)||['index','sw'].includes(item.id)||ids.has(item.id)||
+      typeof item.name!=='string'||!item.name.trim()||typeof item.manager!=='string'||!item.manager.trim()){
+      throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
+    }
+    ids.add(item.id);
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim()};
+  });
+}
+async function loadProjectCatalog(db,embeddedProjects,notice){
+  if(location.protocol==='file:')return validateCatalog(embeddedProjects);
+  const key='catalog:projects:v1';
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),6000);
+  let response;
+  try{
+    response=await fetch('./projects.json',{cache:'no-store',signal:controller.signal});
+  }catch{
+    const saved=db?await dbAction(db,key).catch(()=>undefined):undefined;
+    notice(saved?'ارتباط با فهرست مرکزی برقرار نشد. آخرین فهرست ذخیره‌شده نمایش داده می‌شود.':
+      'فهرست مرکزی در دسترس نیست. برای دریافت پروژه‌ها، فرم را با اینترنت دوباره باز کنید.');
+    return saved?validateCatalog(saved):[];
+  }finally{clearTimeout(timeout);}
+  if(!response.ok)throw Error('فایل projects.json در دسترس نیست.');
+  const list=validateCatalog(await response.json());
+  if(db)await dbAction(db,key,list).catch(()=>{});
+  if(!list.length)notice('هنوز پروژه‌ای در فهرست مرکزی ثبت نشده است.');
+  return list;
 }
 
 const numericInputs={int:/^\d*$/,num:/^(?:\d+(?:\.\d*)?)?$/,temperature:/^[+-]?\d*(?:\.\d*)?$/,date:/^[\d/-]*$/};
@@ -638,7 +672,7 @@ function managerPage(project,caption,body,font=''){
 }
 
 const managerFont='"Office Nazanin","B Nazanin","BNazanin","Nazanin",Tahoma,Arial,sans-serif';
-async function managerPdf(project,caption,html){
+async function managerPdf(project,caption,html,title='خلاصهٔ گزارش کارگاه'){
   await document.fonts.load('15px "Office Nazanin"','گزارش فارسی');
   const content=document.createElement('template');content.innerHTML=html;
   const pages=[], width=794,height=1123, margin=38, right=width-margin, usable=right-margin;
@@ -678,7 +712,7 @@ async function managerPdf(project,caption,html){
     box(0,0,width,height,'#ffffff');
     box(margin,margin,usable,4,'#075b50');
     y=margin+14;
-    paragraph('خلاصهٔ گزارش کارگاه', {size:15,bold:true});
+    paragraph(title, {size:15,bold:true});
     paragraph(project,{size:23,bold:true,padding:5});
     paragraph(caption,{size:14,padding:7});
     setFont(12);text('صفحهٔ '+persianDate(pages.length),right,height-23,'#476064');
@@ -872,10 +906,11 @@ async function reportWorkbook(reports){
   return new Blob([await zip(files)],{type:xlsxMime});
 }
 
-const configuredProjects = [{"id":"koloni","name":"پروژه کلونی استام صنعت"},{"id":"hezaroyekshahr-divar","name":"پروژه هزارو یک شهر - دیوار"}];
+const configuredProjects = [{"id":"koloni","name":"پروژه کلونی استام صنعت","manager":"مهندس دهقانی"},{"id":"hezaroyekshahr-divar","name":"پروژه هزارو یک شهر - دیوار","manager":"مهندس خدادادی"}];
 const by=id=>document.getElementById(id);
 let db, records=[], active='', projectId='', busy=false, directory;
-const profiles=new Map(typeof configuredProjects==='undefined'?[]:configuredProjects.map(p=>[p.id,p]));
+const profiles=new Map();
+let centralProjects=new Map();
 const current=()=>records.find(x=>reportKey(x.data)===active);
 const status=(text,error=false)=>{
   by('message').textContent=displayFa(text);
@@ -909,6 +944,7 @@ async function action(fn){
 function list(){
   const projects=new Map(records.map(x=>[x.data.project.id,x.data.project.name]));
   for(const [id,p] of profiles)projects.set(id,p.name);
+  for(const [id,p] of centralProjects)projects.set(id,p.name);
   if(!projects.has(projectId))projectId=projects.keys().next().value??'';
   by('projects').replaceChildren(...[...projects].map(([id,name])=>{
     const b=document.createElement('button');b.type='button';b.className=id===projectId?'':'quiet';
@@ -917,15 +953,15 @@ function list(){
   }));
   if(by('project-id').value!==projectId){
     by('project-id').value=projectId;by('project-name').value=projects.get(projectId)??'';
-    by('project-manager').value=profiles.get(projectId)?.manager??'';
+    by('project-manager').value=(centralProjects.get(projectId)??profiles.get(projectId))?.manager??'';
   }
   const days=records.filter(x=>x.data.project.id===projectId).sort((a,b)=>b.data.date.localeCompare(a.data.date));
   if(!days.some(x=>reportKey(x.data)===active))active=days[0]?reportKey(days[0].data):'';
   by('dates').replaceChildren(...days.map(x=>new Option(persianDate(x.data.date)+' · '+x.data.status,reportKey(x.data))));
   by('dates').value=active;
 }
-const projectName=r=>profiles.get(r.project.id)?.name??r.project.name;
-const projectManager=r=>profiles.get(r.project.id)?.manager||r.project.manager||'';
+const projectName=r=>centralProjects.get(r.project.id)?.name??profiles.get(r.project.id)?.name??r.project.name;
+const projectManager=r=>r.project.manager||centralProjects.get(r.project.id)?.manager||profiles.get(r.project.id)?.manager||'';
 function show(){
   list();
   const r=current();
@@ -952,6 +988,7 @@ by('project-form').onsubmit=e=>{
   action(async()=>{
     const id=by('project-id').value.trim(), name=by('project-name').value.trim(), manager=by('project-manager').value.trim();
     if(!name||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(id))throw Error('شناسهٔ فرم سرپرست و نام کارگاه را بررسی کنید.');
+    if(centralProjects.has(id))throw Error('نام و سرپرست این پروژه از فهرست مرکزی خوانده می‌شود. فهرست پروژه‌ها را در GitHub ویرایش کنید.');
     const next=new Map(profiles).set(id,{id,name,manager});
     await dbAction(db,'projects',[...next.values()]);
     profiles.set(id,{id,name,manager});projectId=id;show();
@@ -1219,6 +1256,10 @@ by('period-excel').onclick=()=>downloadPeriod('xlsx');
     for(const id of ['import','restore','backup','folder','archive-root','archive-resume'])by(id).disabled=true;
     status('خواندن یا ذخیرهٔ بایگانی محلی امکان‌پذیر نیست. '+e.message,true);
   }
+  try{
+    const projects=await loadProjectCatalog(db,configuredProjects,message=>{by('catalog-status').textContent=message;});
+    centralProjects=new Map(projects.map(project=>[project.id,project]));
+  }catch(e){by('catalog-status').textContent='فهرست مرکزی پروژه‌ها بارگیری نشد. '+e.message;}
   await folderLabel();show();by('workspace').hidden=false;
 })();
 </script>
