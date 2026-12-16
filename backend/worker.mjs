@@ -46,13 +46,13 @@ export default {
   if(!['GET','HEAD'].includes(request.method)&&origin!==ORIGIN)return reply({error:'مبدأ درخواست مجاز نیست.'},403);
   try{
    if(!env.DB)return reply({error:'اتصال ذخیره‌سازی آماده نیست.'},503);
-   if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=16});
+   if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=15});
    await initialize(env.DB);
    if(url.pathname==='/projects'&&request.method==='GET'){
     const {results}=await env.DB.prepare('SELECT id,name,manager FROM projects WHERE deleted=0 ORDER BY rowid').all();return reply(results);
    }
    if(url.pathname==='/login'&&request.method==='POST'){
-    if(typeof env.OFFICE_PASSWORD!=='string'||env.OFFICE_PASSWORD.length<16)return reply({error:'رمز اولیهٔ دفتر هنوز در سرویس تنظیم نشده است.'},503);
+    if(typeof env.OFFICE_PASSWORD!=='string'||env.OFFICE_PASSWORD.length<15)return reply({error:'رمز اولیهٔ دفتر هنوز در سرویس تنظیم نشده است.'},503);
     const ip=await digest(request.headers.get('CF-Connecting-IP')||'unknown');
     if(await limited(env.DB,'global-login',60,60)||await limited(env.DB,'login:'+ip,5,900))return reply({error:'تعداد تلاش زیاد است. بعداً دوباره وارد شوید.'},429);
     const data=await body(request);
