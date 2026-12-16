@@ -20,13 +20,14 @@ details{margin-top:1rem}summary{cursor:pointer}.row-details{margin-top:.65rem}
 <p id="message" class="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
 <section class="project-top"><h2>پروژه‌های فعال</h2><p id="catalog-status" class="status" role="status"></p><div id="projects" class="projects"></div>
-<details><summary>مدیریت پروژه‌های مشترک موبایل و دفتر</summary>
-<label>توکن دسترسی GitHub برای ذخیره‌ی آنلاین<input id="catalog-token" type="password" autocomplete="off" spellcheck="false"></label>
-<p class="status">توکن Fine-grained با دسترسی Contents: Read and write فقط برای مخزن MRKING840/report وارد کنید. پس از بستن صفحه دوباره وارد کنید.</p>
-<form id="project-form">
-<div class="grid"><label>شناسه‌ی پروژه در فرم سرپرست<input id="project-id" dir="ltr" required pattern="[a-z0-9][a-z0-9\-]{0,62}"></label>
-<label>نام کارگاه<input id="project-name" required></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required></label></div>
-<div class="bar"><button type="submit">ذخیره آنلاین پروژه</button><button type="button" class="quiet" id="new-project">پروژه‌ی جدید</button><button type="button" class="quiet" id="delete-project">حذف از فهرست فعال</button></div></form></details>
+<details><summary>فهرست مشترک پروژه‌ها با اکسل</summary>
+<p class="status">در اکسل، کد پروژه، نام کارگاه و نام و نام خانوادگی سرپرست کارگاه را وارد کنید. برای افزودن یا حذف پروژه، ردیف آن را اضافه یا حذف کنید. عنوان سه ستون و کد پروژه‌های قبلی را ثابت نگه دارید.</p>
+<div class="bar"><a class="button" href="projects.xlsx" download="projects.xlsx">دانلود اکسل فهرست پروژه‌ها</a><button type="button" class="quiet" id="catalog-refresh">به‌روزرسانی فهرست</button></div>
+<label>بررسی اکسل تکمیل‌شده<input id="catalog-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+<p id="catalog-check" class="status" role="status" aria-live="polite"></p>
+<a id="catalog-publish" href="https://github.com/MRKING840/report/upload/main" target="_blank" rel="noopener" hidden>جایگزینی اکسل در گیت‌هاب</a>
+<p class="status">فایل معتبر را با نام projects.xlsx در گیت‌هاب بارگذاری کنید و Commit changes را بزنید؛ ورود با حساب دارای دسترسی به مخزن لازم است. پس از پایان انتشار گیت‌هاب، همین لینک‌های دفتر و موبایل را تازه‌سازی کنید. ذخیره‌ی اکسل روی کامپیوتر فقط، فهرست مشترک را تغییر نمی‌دهد. گزارش‌ها و عکس‌ها روی کامپیوتر شما بایگانی می‌شوند.</p>
+</details>
 </section>
 <div class="desk">
 <aside>
@@ -267,15 +268,16 @@ function validateCatalog(value){
 }
 async function loadProjectCatalog(db,embeddedProjects,notice){
   if(location.protocol==='file:')return validateCatalog(embeddedProjects);
-  const key='catalog:projects:v1';
+  const key='catalog:projects:excel:v1';
   const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),6000);
+  const timeout=setTimeout(()=>controller.abort(),10000);
   let list;
   try{
-    const response=await fetch('https://api.github.com/repos/MRKING840/report/contents/projects.json?ref=main',{cache:'no-store',signal:controller.signal});
+    const response=await fetch(new URL('projects.xlsx',location.href),{cache:'no-store',signal:controller.signal});
     if(!response.ok)throw Error('دریافت فهرست مرکزی ممکن نشد.');
-    const entry=await response.json();
-    list=validateCatalog(JSON.parse(dec.decode(Uint8Array.from(atob(entry.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))));
+    const file=await response.blob();
+    if(file.size>8*1024*1024)throw Error('حجم اکسل فهرست باید کمتر از ۸ مگابایت باشد.');
+    list=validateCatalog(await readProjectWorkbook(file));
   }catch(e){
     const saved=db?await dbAction(db,key).catch(()=>undefined):undefined;
     notice('فهرست مرکزی به‌روز نشد. '+(saved?'آخرین فهرست ذخیره‌شده نمایش داده می‌شود. ':
@@ -1015,8 +1017,7 @@ async function commit(next){
 async function action(fn){
   if(busy)return;
   busy=true;
-  const inputs=['import','restore','backup','folder','archive-root','archive-resume','delete-project','new-project'].map(by);
-  inputs.push(by('project-form').querySelector('[type=submit]'));
+  const inputs=['import','restore','backup','folder','archive-root','archive-resume','catalog-file','catalog-refresh'].map(by);
   inputs.forEach(input=>input.disabled=true);
   try{await fn();}catch(e){status(e.message,true);}
   finally{inputs.forEach(input=>input.disabled=!db);busy=false;}
@@ -1031,10 +1032,6 @@ function list(){
     b.textContent=displayFa(name);b.setAttribute('aria-pressed',String(id===projectId));
     b.onclick=()=>{projectId=id;active='';by('from').value='';show();};return b;
   }));
-  if(by('project-id').value!==projectId){
-    by('project-id').value=projectId;by('project-name').value=projects.get(projectId)??'';
-    by('project-manager').value=(centralProjects.get(projectId)??profiles.get(projectId))?.manager??'';
-  }
   const days=records.filter(x=>x.data.project.id===projectId).sort((a,b)=>b.data.date.localeCompare(a.data.date));
   if(!days.some(x=>reportKey(x.data)===active))active=days[0]?reportKey(days[0].data):'';
   by('dates').replaceChildren(...days.map(x=>new Option(persianDate(x.data.date)+' · '+x.data.status,reportKey(x.data))));
@@ -1062,48 +1059,26 @@ function show(){
   refreshPeriod();
 }
 by('dates').onchange=()=>{active=by('dates').value;show();};
-by('new-project').onclick=()=>{by('project-form').reset();by('project-id').focus();};
-async function updateCentralProject(id,project){
-  const token=by('catalog-token').value.trim();
-  if(!token)throw Error('برای ثبت تغییرات مشترک، توکن دسترسی GitHub را وارد کنید.');
-  const url='https://api.github.com/repos/MRKING840/report/contents/projects.json';
-  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'};
-  const response=await fetch(url+'?ref=main',{headers,cache:'no-store'});
-  if(!response.ok)throw Error('دسترسی خواندن فهرست GitHub برقرار نشد. مجوز توکن را بررسی کنید.');
-  const source=await response.json();
-  const old=validateCatalog(JSON.parse(dec.decode(Uint8Array.from(atob(source.content.replace(/\s/g,'')),c=>c.charCodeAt(0)))));
-  if(!project&&!old.some(item=>item.id===id))throw Error('این پروژه در فهرست فعال نیست.');
-  const next=old.filter(item=>item.id!==id);
-  if(project)next.push(project);
-  validateCatalog(next);
-  const content=btoa(Array.from(enc.encode(JSON.stringify(next,null,2)+'\n'),byte=>String.fromCharCode(byte)).join(''));
-  const saved=await fetch(url,{method:'PUT',headers,body:JSON.stringify({branch:'main',sha:source.sha,
-    message:project?'Update central workshop project':'Remove workshop from active catalog',content})});
-  if(!saved.ok)throw Error(saved.status===409||saved.status===422?'فهرست هم‌زمان تغییر کرده است. دوباره ذخیره کنید.':'ذخیرهٔ آنلاین انجام نشد. مجوز نوشتن توکن را بررسی کنید.');
-  centralProjects=new Map(next.map(item=>[item.id,item]));
-  profiles.delete(id);
-  if(db)await dbAction(db,'catalog:projects:v1',next).catch(()=>{});
-  by('project-id').value='';
-  projectId=project?id:'';
+async function refreshCentralProjects(){
+  let warning='';
+  const projects=await loadProjectCatalog(db,configuredProjects,text=>{warning=text;});
+  centralProjects=new Map(projects.map(project=>[project.id,project]));
+  by('catalog-status').textContent=warning||'فهرست پروژه‌ها از اکسل مشترک بارگیری شد.';
   show();
-  status('فهرست آنلاین ذخیره شد. در موبایل و دفتر صفحه را با اینترنت تازه‌سازی کنید.');
 }
-by('delete-project').onclick=()=>{
-  const id=by('project-id').value.trim();
-  if(!centralProjects.has(id)){status('یک پروژهٔ فعال را انتخاب کنید.',true);return;}
-  if(confirm('پروژه از فهرست انتخاب موبایل حذف شود؟ گزارش‌های بایگانی‌شده قابل دسترسی می‌مانند.')){
-    action(()=>updateCentralProject(id,null));
-  }
-};
-by('project-form').onsubmit=e=>{
-  e.preventDefault();
-  action(async()=>{
-    const id=by('project-id').value.trim(), name=by('project-name').value.trim(), manager=by('project-manager').value.trim();
-    if(!name||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(id))throw Error('شناسهٔ فرم سرپرست و نام کارگاه را بررسی کنید.');
-    validateCatalog([{id,name,manager}]);
-    await updateCentralProject(id,{id,name,manager});
-  });
-};
+by('catalog-refresh').onclick=()=>action(refreshCentralProjects);
+by('catalog-file').onchange=()=>action(async()=>{
+  const file=by('catalog-file').files[0];
+  if(!file)return;
+  try{
+    if(file.size>8*1024*1024)throw Error('حجم اکسل فهرست باید کمتر از ۸ مگابایت باشد.');
+    const projects=validateCatalog(await readProjectWorkbook(file));
+    by('catalog-check').textContent='اکسل معتبر است؛ '+projects.length+' پروژه. '+
+      (projects.length?projects.map(p=>p.name+' — '+p.manager).join('؛ '):'فهرست فعال خالی خواهد شد.')+
+      ' هنوز منتشر نشده است. همین فایل را با نام projects.xlsx در گیت‌هاب جایگزین کنید.';
+    by('catalog-publish').hidden=false;
+  }catch(e){by('catalog-check').textContent=e.message;by('catalog-publish').hidden=true;}
+});
 const archivePermission={mode:'readwrite'};
 const diskDate=r=>r.date.replaceAll('/','-');
 const withArchiveLock=fn=>navigator.locks?navigator.locks.request('workshop-office-archive',fn):fn();
