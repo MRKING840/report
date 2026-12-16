@@ -136,10 +136,12 @@ function jsonEntry(map,name){
   try{return JSON.parse(dec.decode(map.get(name)));}
   catch{throw Error('محتوای '+name+' معتبر نیست.');}
 }
-const disciplineField=['discipline','رسته',['ابنیه و محوطه','مکانیکال','الکتریکال','فاوا']];
+const disciplineOptions=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
+const legacyDisciplines=['ابنیه و محوطه','مکانیکال','الکتریکال'];
+const disciplineField=['discipline','رسته',disciplineOptions];
 const groups = {
   labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],disciplineField,['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
-  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
+  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['subActivity','ریزفعالیت'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
   materials:{title:'مصالح',fields:[['name','نام مصالح'],['quantity','مقدار','num'],['unit','واحد'],['event','نوع رویداد',['ورود','خروج','مورد انتظار']],['delivery','تاریخ یا توضیح تحویل']]},
   stops:{title:'توقف کار',fields:[['reason','علت توقف'],['start','ساعت شروع','time'],['end','ساعت پایان','time'],['description','توضیح']]},
   issues:{title:'موانع و درخواست‌ها',fields:[['section','بخش',['نیروی انسانی','فعالیت‌ها','مصالح','تجهیزات','ایمنی','سایر']],['kind','نوع',['مانع','درخواست']],['description','شرح'],['followUp','اقدام یا پیگیری موردنیاز']]}
@@ -166,7 +168,7 @@ function report(raw){
         let val=String(row[id]??'').trim();
         try {
           if(type==='int'||type==='num') val=number(val,type==='int');
-          if(Array.isArray(type) && val && !type.includes(val)) throw Error();
+          if(Array.isArray(type) && val && !type.includes(val) && !(id==='discipline'&&legacyDisciplines.includes(val))) throw Error();
           if(type==='time' && val && !/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) throw Error();
         } catch {throw Error(g.title+'، '+label+' نامعتبر است.');}
         return [id,val];
@@ -243,6 +245,15 @@ function photoHtml(photos,editable=false){
   }).join('');
 }
 
+function validateActivityCatalog(value={}){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplineOptions.includes(key)))throw Error('فهرست ریزفعالیت‌های پروژه معتبر نیست.');
+  return Object.fromEntries(disciplineOptions.flatMap(key=>{
+    const rows=value[key]??[];
+    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ ریزفعالیت و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
+    const list=[...new Set(rows.map(item=>item.trim()))];
+    return list.length?[[key,list]]:[];
+  }));
+}
 function validateCatalog(value){
   if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
   const ids=new Set();
@@ -252,7 +263,7 @@ function validateCatalog(value){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
     ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim()};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -392,9 +403,20 @@ function syncActivityDisciplines(data){
     if(row.contractor!==companyWorkforce)row.discipline=contractorDiscipline(data,row.contractor);
   }
 }
+const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
+const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
+function subActivityControl(data,row){
+  const options=activitySubOptions(data,row);
+  return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">ریزفعالیت در دفتر تعریف نشده است</option></select>';
+}
+function syncSubActivities(data){
+  for(const row of data.activities){
+    if(!activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
+  }
+}
 function personnelChecklist(rows){
   return '<h2>'+mobileReportGroups.personnel.title+'</h2>'+personnelTeams.map(({title,roles})=>
-    '<details class="personnel-team" open><summary>'+title+'</summary>'+roles.map(role=>{
+    '<details class="personnel-team"><summary>'+title+'</summary>'+roles.map(role=>{
       const selected=rows.find(row=>row.role===role);
       return '<div class="personnel-entry" data-personnel-entry>'+
         '<label><input type="checkbox" data-personnel-role="'+esc(role)+'"'+(selected?' checked':'')+'> '+esc(role)+'</label>'+
@@ -413,7 +435,10 @@ const mobileReportStages=[
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
   const {step=-1,mobile=false,projectList=[]}=options;
-  if(mobile)syncActivityDisciplines(data);
+  if(mobile){
+    for(const row of [...data.labor,...data.activities])row.discipline=currentDiscipline(row.discipline);
+    syncActivityDisciplines(data);syncSubActivities(data);
+  }
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
@@ -421,6 +446,9 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='activities'&&id==='discipline'){
       const control=choose(id,row[id],type);
       return field(label,row.contractor===companyWorkforce?control:control.replace('<select ','<select disabled '));
+    }
+    if(mobile&&key==='activities'&&id==='subActivity'){
+      return field(label,subActivityControl(data,row));
     }
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
     if(mobile&&id==='unit'&&hasMeasurementUnit(key)){
@@ -513,7 +541,11 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       discipline.disabled=target.contractor!==companyWorkforce;
       discipline.value=target.discipline;
     }
-    if(mobile&&row?.dataset.group==='labor'&&['contractor','discipline'].includes(id))syncActivityDisciplines(data);
+    if(mobile&&row?.dataset.group==='activities'&&['contractor','discipline'].includes(id)){
+      target.subActivity='';
+      row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
+    }
+    if(mobile&&row?.dataset.group==='labor'&&['contractor','discipline'].includes(id)){syncActivityDisciplines(data);syncSubActivities(data);}
     if(mobile&&id==='quantity'&&row&&hasMeasurementUnit(row.dataset.group)){
       const unit=row.querySelector('[data-field="unit"]');
       const quantity=measurementQuantity(target.quantity);
@@ -647,6 +679,7 @@ function managerTables(r){
     request:mapped('درخواست‌ها',[['بخش','section'],['شرح درخواست','description'],['پیگیری','followUp']],(r.issues??[]).filter(row=>row.kind==='درخواست')),
     stops:mapped('توقف‌ها',[['علت','reason'],['شروع','start'],['پایان','end'],['توضیحات','description']],r.stops),
     activities:mapped('فعالیت‌ها',[['پیمانکار','contractor'],...(hasDiscipline?[['رسته','discipline']]:[]),
+      ...optional(r.activities,'subActivity','ریزفعالیت'),
       ['شرح فعالیت','description'],['محل اجرا','place'],[allApproximate?'مقدار (تقریبی)':'مقدار','quantity'],['واحد اندازه‌گیری','unit'],
       ...(mixedPrecision?[['دقت مقدار','precision']]:[])],r.activities),
     labor:teams,
@@ -874,8 +907,10 @@ function reportRows(key){
     const row=Object.fromEntries(fields.map(([id,label,type])=>{
       let value=String(raw[id]??'').trim();
       if(id==='unit'&&hasMeasurementUnit(key)&&measurementQuantity(raw.quantity)===0)return [id,''];
-      const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description');
-      const options=key==='activities'&&id==='contractor'?activityContractors(draft):type;
+      const subOptions=key==='activities'&&id==='subActivity'?activitySubOptions({project:selectedProject()},raw):null;
+      const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description')||(subOptions&&subOptions.length===0);
+      if(subOptions?.length===0)return [id,''];
+      const options=subOptions??(key==='activities'&&id==='contractor'?activityContractors(draft):type);
       if(Array.isArray(options)){
         if(key==='activities'&&id==='discipline'&&raw.contractor!==companyWorkforce&&!value){
           throw Error(position+' · رستهٔ پیمانکار را در مرحلهٔ نیروی انسانی بررسی کنید؛ برای هر نام پیمانکار یک رستهٔ مشخص ثبت کنید.');

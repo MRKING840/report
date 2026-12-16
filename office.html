@@ -24,6 +24,7 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <details><summary>ثبت و ویرایش پروژه‌ها</summary>
 <div class="bar"><button id="catalog-login" type="button" class="quiet">ورود دفتر</button><button id="catalog-logout" type="button" class="quiet" hidden>خروج دفتر</button><button id="catalog-refresh" type="button" class="quiet">به‌روزرسانی فهرست</button></div>
 <form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="ltr" required maxlength="63" pattern="[a-z0-9][a-z0-9\-]{0,62}" autocomplete="off"></label><label>نام کارگاه<input id="project-name" required maxlength="200"></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required maxlength="200"></label></div>
+<h3>ریزفعالیت‌های پروژه به تفکیک رسته</h3><p class="status">برای هر رسته، هر ریزفعالیت را در یک خط بنویسید. این فهرست در موبایل همین پروژه قابل انتخاب خواهد بود.</p><div id="project-activities" class="grid"></div>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="delete-project" type="button" class="quiet">حذف پروژه‌ی فعال</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
 </details>
@@ -147,10 +148,12 @@ function jsonEntry(map,name){
   try{return JSON.parse(dec.decode(map.get(name)));}
   catch{throw Error('محتوای '+name+' معتبر نیست.');}
 }
-const disciplineField=['discipline','رسته',['ابنیه و محوطه','مکانیکال','الکتریکال','فاوا']];
+const disciplineOptions=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
+const legacyDisciplines=['ابنیه و محوطه','مکانیکال','الکتریکال'];
+const disciplineField=['discipline','رسته',disciplineOptions];
 const groups = {
   labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],disciplineField,['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
-  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
+  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['subActivity','ریزفعالیت'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
   materials:{title:'مصالح',fields:[['name','نام مصالح'],['quantity','مقدار','num'],['unit','واحد'],['event','نوع رویداد',['ورود','خروج','مورد انتظار']],['delivery','تاریخ یا توضیح تحویل']]},
   stops:{title:'توقف کار',fields:[['reason','علت توقف'],['start','ساعت شروع','time'],['end','ساعت پایان','time'],['description','توضیح']]},
   issues:{title:'موانع و درخواست‌ها',fields:[['section','بخش',['نیروی انسانی','فعالیت‌ها','مصالح','تجهیزات','ایمنی','سایر']],['kind','نوع',['مانع','درخواست']],['description','شرح'],['followUp','اقدام یا پیگیری موردنیاز']]}
@@ -177,7 +180,7 @@ function report(raw){
         let val=String(row[id]??'').trim();
         try {
           if(type==='int'||type==='num') val=number(val,type==='int');
-          if(Array.isArray(type) && val && !type.includes(val)) throw Error();
+          if(Array.isArray(type) && val && !type.includes(val) && !(id==='discipline'&&legacyDisciplines.includes(val))) throw Error();
           if(type==='time' && val && !/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) throw Error();
         } catch {throw Error(g.title+'، '+label+' نامعتبر است.');}
         return [id,val];
@@ -254,6 +257,15 @@ function photoHtml(photos,editable=false){
   }).join('');
 }
 
+function validateActivityCatalog(value={}){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplineOptions.includes(key)))throw Error('فهرست ریزفعالیت‌های پروژه معتبر نیست.');
+  return Object.fromEntries(disciplineOptions.flatMap(key=>{
+    const rows=value[key]??[];
+    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ ریزفعالیت و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
+    const list=[...new Set(rows.map(item=>item.trim()))];
+    return list.length?[[key,list]]:[];
+  }));
+}
 function validateCatalog(value){
   if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
   const ids=new Set();
@@ -263,7 +275,7 @@ function validateCatalog(value){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
     ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim()};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -393,9 +405,30 @@ function mobileGroup(key){
   return {...group,fields};
 }
 const activityContractors=data=>[...new Set([companyWorkforce,...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
+function contractorDiscipline(data,contractor){
+  const disciplines=[...new Set(data.labor.filter(row=>String(row.contractor??'').trim()===contractor)
+    .map(row=>String(row.discipline??'').trim()).filter(Boolean))];
+  return disciplines.length===1?disciplines[0]:'';
+}
+function syncActivityDisciplines(data){
+  for(const row of data.activities){
+    if(row.contractor!==companyWorkforce)row.discipline=contractorDiscipline(data,row.contractor);
+  }
+}
+const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
+const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
+function subActivityControl(data,row){
+  const options=activitySubOptions(data,row);
+  return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">ریزفعالیت در دفتر تعریف نشده است</option></select>';
+}
+function syncSubActivities(data){
+  for(const row of data.activities){
+    if(!activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
+  }
+}
 function personnelChecklist(rows){
   return '<h2>'+mobileReportGroups.personnel.title+'</h2>'+personnelTeams.map(({title,roles})=>
-    '<details class="personnel-team" open><summary>'+title+'</summary>'+roles.map(role=>{
+    '<details class="personnel-team"><summary>'+title+'</summary>'+roles.map(role=>{
       const selected=rows.find(row=>row.role===role);
       return '<div class="personnel-entry" data-personnel-entry>'+
         '<label><input type="checkbox" data-personnel-role="'+esc(role)+'"'+(selected?' checked':'')+'> '+esc(role)+'</label>'+
@@ -414,10 +447,21 @@ const mobileReportStages=[
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
   const {step=-1,mobile=false,projectList=[]}=options;
+  if(mobile){
+    for(const row of [...data.labor,...data.activities])row.discipline=currentDiscipline(row.discipline);
+    syncActivityDisciplines(data);syncSubActivities(data);
+  }
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
     if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
+    if(mobile&&key==='activities'&&id==='discipline'){
+      const control=choose(id,row[id],type);
+      return field(label,row.contractor===companyWorkforce?control:control.replace('<select ','<select disabled '));
+    }
+    if(mobile&&key==='activities'&&id==='subActivity'){
+      return field(label,subActivityControl(data,row));
+    }
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
     if(mobile&&id==='unit'&&hasMeasurementUnit(key)){
       const enabled=measurementQuantity(row.quantity)>0;
@@ -449,7 +493,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
     const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
-    const help=mobile&&key==='activities'?'<p class="status">«نیروی شرکتی» یا یکی از پیمانکاران ثبت‌شده در مرحلهٔ نیروی انسانی را انتخاب کنید.</p>':'';
+    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار از مرحلهٔ نیروی انسانی پر می‌شود. برای «نیروی شرکتی» رسته را انتخاب کنید.</p>':'';
     return '<div><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(g.addLabel??'افزودن ردیف')+'</button></div>';
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
@@ -503,6 +547,17 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='closedReason'&&data.status!=='تعطیل')return;
     target[id]=e.target.value;
+    if(mobile&&row?.dataset.group==='activities'&&id==='contractor'){
+      target.discipline=target.contractor===companyWorkforce?'':contractorDiscipline(data,target.contractor);
+      const discipline=row.querySelector('[data-field="discipline"]');
+      discipline.disabled=target.contractor!==companyWorkforce;
+      discipline.value=target.discipline;
+    }
+    if(mobile&&row?.dataset.group==='activities'&&['contractor','discipline'].includes(id)){
+      target.subActivity='';
+      row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
+    }
+    if(mobile&&row?.dataset.group==='labor'&&['contractor','discipline'].includes(id)){syncActivityDisciplines(data);syncSubActivities(data);}
     if(mobile&&id==='quantity'&&row&&hasMeasurementUnit(row.dataset.group)){
       const unit=row.querySelector('[data-field="unit"]');
       const quantity=measurementQuantity(target.quantity);
@@ -709,6 +764,7 @@ function managerTables(r){
     request:mapped('درخواست‌ها',[['بخش','section'],['شرح درخواست','description'],['پیگیری','followUp']],(r.issues??[]).filter(row=>row.kind==='درخواست')),
     stops:mapped('توقف‌ها',[['علت','reason'],['شروع','start'],['پایان','end'],['توضیحات','description']],r.stops),
     activities:mapped('فعالیت‌ها',[['پیمانکار','contractor'],...(hasDiscipline?[['رسته','discipline']]:[]),
+      ...optional(r.activities,'subActivity','ریزفعالیت'),
       ['شرح فعالیت','description'],['محل اجرا','place'],[allApproximate?'مقدار (تقریبی)':'مقدار','quantity'],['واحد اندازه‌گیری','unit'],
       ...(mixedPrecision?[['دقت مقدار','precision']]:[])],r.activities),
     labor:teams,
@@ -1059,6 +1115,7 @@ function show(){
 }
 by('dates').onchange=()=>{active=by('dates').value;show();};
 let editingProjectId,editingExpected=null,loginResolve,loginReject,officeSession;
+by('project-activities').innerHTML=disciplineOptions.map(name=>'<label>'+esc(name)+'<textarea data-project-activities="'+esc(name)+'" rows="4"></textarea></label>').join('');
 try{officeSession=JSON.parse(sessionStorage.getItem('workshop-office-session'));}catch{}
 function updateLogin(){
  const ready=!!officeSession?.token&&officeSession.expires>Date.now();
@@ -1072,6 +1129,7 @@ function fillProjectForm(id){
  editingExpected=centralProjects.has(id)?{...centralProjects.get(id)}:null;
  by('project-id').value=project?.id??'';by('project-name').value=project?.name??'';by('project-manager').value=project?.manager??'';
  by('project-id').readOnly=!!editingExpected;
+ for(const field of by('project-activities').querySelectorAll('textarea'))field.value=(project?.activityCatalog?.[field.dataset.projectActivities]??[]).join('\n');
 }
 async function refreshCentralProjects(){
  let warning='';
@@ -1133,7 +1191,8 @@ async function saveCentralProject(project,remove=false){
 by('project-form').onsubmit=e=>{
  e.preventDefault();
  action(async()=>{
-  const project={id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim()};
+  const activityCatalog=validateActivityCatalog(Object.fromEntries([...by('project-activities').querySelectorAll('textarea')].map(field=>[field.dataset.projectActivities,field.value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean)])));
+  const project={id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),activityCatalog};
   validateCatalog([project]);await saveCentralProject(project);
  });
 };

@@ -5,9 +5,23 @@ const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'
 const digest=async value=>hex(await crypto.subtle.digest('SHA-256',encode.encode(value)));
 function equal(a,b){let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
 const initial=[{id:'koloni',name:'پروژه کلونی استام صنعت',manager:'مهندس دهقانی'},{id:'hezaroyekshahr-divar',name:'پروژه هزارو یک شهر - دیوار',manager:'مهندس خدادادی'}];
+const disciplines=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
+function catalog(value={}){
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplines.includes(key)))throw Error('فهرست ریزفعالیت‌ها معتبر نیست.');
+ return Object.fromEntries(disciplines.flatMap(key=>{
+  const rows=value[key]??[];
+  if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('فهرست ریزفعالیت‌ها معتبر نیست؛ حداکثر ۱۰۰ عنوان برای هر رسته و ۲۰۰ نویسه برای هر عنوان.');
+  const list=[...new Set(rows.map(item=>item.trim()))];return list.length?[[key,list]]:[];
+ }));
+}
+async function projects(db){
+ const {results}=await db.prepare("SELECT p.id,p.name,p.manager,COALESCE(a.catalog,'{}') AS catalog FROM projects p LEFT JOIN project_activities a ON a.project_id=p.id WHERE p.deleted=0 ORDER BY p.rowid").all();
+ return results.map(({catalog:value,...p})=>({...p,activityCatalog:JSON.parse(value)}));
+}
 async function initialize(db){
  await db.batch([
   db.prepare('CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, manager TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)'),
+  db.prepare("CREATE TABLE IF NOT EXISTS project_activities (project_id TEXT PRIMARY KEY, catalog TEXT NOT NULL DEFAULT '{}')"),
   db.prepare('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)'),
   db.prepare('CREATE TABLE IF NOT EXISTS limits (id TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL)'),
   db.prepare('CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY)')
@@ -21,12 +35,12 @@ async function initialize(db){
 function valid(p){
  if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
   typeof p.name!=='string'||!p.name.trim()||p.name.length>200||typeof p.manager!=='string'||!p.manager.trim()||p.manager.length>200)throw Error('مشخصات پروژه معتبر نیست.');
- return {id:p.id,name:p.name.trim(),manager:p.manager.trim()};
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog)};
 }
 async function body(request){
  const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');
  let parts=[],size=0;
- try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>4096)throw Error('درخواست بیش از حد بزرگ است.');parts.push(value);}}
+ try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>524288)throw Error('درخواست بیش از حد بزرگ است.');parts.push(value);}}
  finally{await reader.cancel().catch(()=>{});}
  return JSON.parse(await new Blob(parts).text());
 }
@@ -49,7 +63,7 @@ export default {
    if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=15});
    await initialize(env.DB);
    if(url.pathname==='/projects'&&request.method==='GET'){
-    const {results}=await env.DB.prepare('SELECT id,name,manager FROM projects WHERE deleted=0 ORDER BY rowid').all();return reply(results);
+    return reply(await projects(env.DB));
    }
    if(url.pathname==='/login'&&request.method==='POST'){
     if(typeof env.OFFICE_PASSWORD!=='string'||env.OFFICE_PASSWORD.length<15)return reply({error:'رمز اولیهٔ دفتر هنوز در سرویس تنظیم نشده است.'},503);
@@ -76,17 +90,20 @@ export default {
    if(await limited(env.DB,'write:'+hash,120,60))return reply({error:'تعداد درخواست زیاد است. کمی صبر کنید.'},429);
    const data=await body(request),p=valid(data.project),expected=data.expected===null?null:valid(data.expected);
    if(expected&&expected.id!==p.id)return reply({error:'شناسهٔ پروژه قابل تغییر نیست. پروژهٔ جدید بسازید.'},400);
-   let result;
+   let statement;
+   const previous=expected?JSON.stringify(expected.activityCatalog):'{}';
+   const sameCatalog=" AND COALESCE((SELECT catalog FROM project_activities WHERE project_id=projects.id),'{}')=?";
    if(request.method==='DELETE'){
     if(!expected)return reply({error:'پروژهٔ فعال را انتخاب کنید.'},400);
-    result=await env.DB.prepare('UPDATE projects SET deleted=1 WHERE id=? AND name=? AND manager=? AND deleted=0').bind(p.id,expected.name,expected.manager).run();
+    statement=env.DB.prepare('UPDATE projects SET deleted=1 WHERE id=? AND name=? AND manager=? AND deleted=0'+sameCatalog).bind(p.id,expected.name,expected.manager,previous);
    }else if(expected){
-    result=await env.DB.prepare('UPDATE projects SET name=?,manager=? WHERE id=? AND name=? AND manager=? AND deleted=0').bind(p.name,p.manager,p.id,expected.name,expected.manager).run();
+    statement=env.DB.prepare('UPDATE projects SET name=?,manager=? WHERE id=? AND name=? AND manager=? AND deleted=0'+sameCatalog).bind(p.name,p.manager,p.id,expected.name,expected.manager,previous);
    }else{
-    result=await env.DB.prepare('INSERT INTO projects(id,name,manager) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,manager=excluded.manager,deleted=0 WHERE projects.deleted=1').bind(p.id,p.name,p.manager).run();
+    statement=env.DB.prepare('INSERT INTO projects(id,name,manager) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,manager=excluded.manager,deleted=0 WHERE projects.deleted=1').bind(p.id,p.name,p.manager);
    }
+   const [result]=await env.DB.batch([statement,...(request.method==='DELETE'?[]:[env.DB.prepare('INSERT INTO project_activities(project_id,catalog) SELECT ?,? WHERE changes()=1 ON CONFLICT(project_id) DO UPDATE SET catalog=excluded.catalog').bind(p.id,JSON.stringify(p.activityCatalog))])]);
    if(!result.meta.changes)return reply({error:'فهرست هم‌زمان تغییر کرده یا کد تکراری است. به‌روزرسانی فهرست را بزنید و دوباره بررسی کنید.'},409);
-   const {results}=await env.DB.prepare('SELECT id,name,manager FROM projects WHERE deleted=0 ORDER BY rowid').all();return reply(results);
+   return reply(await projects(env.DB));
   }catch(e){if(e instanceof SyntaxError||/معتبر|درخواست|اطلاعات/.test(e.message))return reply({error:e.message},400);return reply({error:'ذخیره‌سازی فعلاً پاسخ نمی‌دهد. دوباره تلاش کنید.'},503);}
  }
 };
