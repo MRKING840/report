@@ -20,7 +20,7 @@ details{margin-top:1rem}summary{cursor:pointer}.row-details{margin-top:.65rem}
 <p id="message" class="status" role="status" aria-live="polite"></p>
 <div id="workspace" hidden>
 <section class="project-top"><h2>پروژه‌های فعال</h2><p id="catalog-status" class="status" role="status"></p><div id="projects" class="projects"></div>
-<div class="bar"><a href="https://github.com/MRKING840/report/edit/main/projects.json" target="_blank" rel="noopener noreferrer">ویرایش فهرست مرکزی پروژه‌ها</a></div>
+<div class="bar"><a href="./projects.xlsx" download>دریافت جدول Excel پروژه‌ها</a><a href="https://github.com/MRKING840/report/upload/main" target="_blank" rel="noopener noreferrer">بارگذاری جدول به‌روز در GitHub</a></div>
 <details><summary>تعریف کارگاه و سرپرست کارگاه</summary><form id="project-form">
 <div class="grid"><label>شناسه‌ی پروژه در فرم سرپرست<input id="project-id" dir="ltr" required pattern="[a-z0-9][a-z0-9\-]{0,62}"></label>
 <label>نام کارگاه<input id="project-name" required></label><label>نام سرپرست کارگاه<input id="project-manager"></label></div>
@@ -97,7 +97,24 @@ async function zip(entries){
   v.setUint32(0,0x06054b50,true); v.setUint16(8,entries.size,true); v.setUint16(10,entries.size,true); v.setUint32(12,size,true); v.setUint32(16,offset,true);
   return new Blob([...local,...central,end],{type:'application/zip'});
 }
-async function unzip(blob){
+async function inflateZipEntry(input,size){
+  if(typeof DecompressionStream!=='function')throw Error('این مرورگر خواندن فایل Excel را پشتیبانی نمی‌کند.');
+  const reader=new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const result=new Uint8Array(size);
+  let offset=0;
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      if(offset+value.length>size)throw Error('اندازهٔ محتوای فایل Excel نامعتبر است.');
+      result.set(value,offset);offset+=value.length;
+    }
+    if(offset!==size)throw Error('محتوای فایل Excel ناقص است.');
+    return result;
+  }finally{await reader.cancel().catch(()=>{});}
+}
+async function unzip(blob,{allowDeflate=false,maxBytes=Infinity}={}){
+  if(blob.size>maxBytes)throw Error('حجم فایل Excel برای فهرست پروژه‌ها بیشتر از حد مجاز است.');
   const b=new Uint8Array(await blob.arrayBuffer()), v=new DataView(b.buffer), out=new Map();
   const u=(i)=>v.getUint16(i,true), w=(i)=>v.getUint32(i,true);
   const check=(ok)=>{if(!ok) throw Error('ZIP خراب یا ناسازگار است. ZIP خروجی سامانه را وارد کنید.');};
@@ -106,14 +123,18 @@ async function unzip(blob){
   check(e>=0 && e>=b.length-65557 && !u(e+4) && !u(e+6) && u(e+8)===u(e+10));
   let p=w(e+16);
   check(p+w(e+12)===e);
-  const start=p;
+  const start=p;let total=0;
   for(let i=0;i<u(e+10);i++){
-    check(p+46<=e && w(p)===0x02014b50 && !(u(p+8)&1) && !u(p+10));
+    check(p+46<=e && w(p)===0x02014b50 && !(u(p+8)&1));
+    const method=u(p+10),compressed=w(p+20);
     const n=u(p+28), next=p+46+n+u(p+30)+u(p+32), o=w(p+42), size=w(p+24);
-    check(next<=e && size===w(p+20) && o+30<=start && w(o)===0x04034b50);
+    total+=size;
+    check(total<=maxBytes && (method===0&&size===compressed||allowDeflate&&method===8));
+    check(next<=e && o+30<=start && w(o)===0x04034b50 && u(o+8)===method);
     const name=dec.decode(b.subarray(p+46,p+46+n)), from=o+30+u(o+26)+u(o+28);
-    check(from+size<=start && !out.has(name) && name && !name.includes('..') && !name.startsWith('/') && !name.includes('\\'));
-    const bytes=b.slice(from,from+size);
+    check(from+compressed<=start && !out.has(name) && name && !name.includes('..') && !name.startsWith('/') && !name.includes('\\'));
+    const input=b.slice(from,from+compressed);
+    const bytes=method===8?await inflateZipEntry(input,size):input;
     check(crc(bytes)===w(p+16)); out.set(name,bytes); p=next;
   }
   check(p===e); return out;
@@ -247,20 +268,74 @@ async function loadProjectCatalog(db,embeddedProjects,notice){
   const key='catalog:projects:v1';
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),6000);
-  let response;
+  let list;
   try{
-    response=await fetch('./projects.json',{cache:'no-store',signal:controller.signal});
-  }catch{
+    const response=await fetch('./projects.xlsx',{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error('فایل projects.xlsx در دسترس نیست.');
+    list=validateCatalog(await readProjectWorkbook(await response.blob()));
+  }catch(e){
     const saved=db?await dbAction(db,key).catch(()=>undefined):undefined;
-    notice(saved?'ارتباط با فهرست مرکزی برقرار نشد. آخرین فهرست ذخیره‌شده نمایش داده می‌شود.':
-      'فهرست مرکزی در دسترس نیست. برای دریافت پروژه‌ها، فرم را با اینترنت دوباره باز کنید.');
+    notice('فهرست Excel به‌روز نشد. '+(saved?'آخرین فهرست ذخیره‌شده نمایش داده می‌شود. ':
+      'فایل فهرست را بررسی کنید و فرم را دوباره باز کنید. ')+e.message);
     return saved?validateCatalog(saved):[];
   }finally{clearTimeout(timeout);}
-  if(!response.ok)throw Error('فایل projects.json در دسترس نیست.');
-  const list=validateCatalog(await response.json());
   if(db)await dbAction(db,key,list).catch(()=>{});
   if(!list.length)notice('هنوز پروژه‌ای در فهرست مرکزی ثبت نشده است.');
   return list;
+}
+const projectColumns=['کد پروژه','نام کارگاه','نام و نام خانوادگی سرپرست کارگاه'];
+async function readProjectWorkbook(file){
+  const parts=await unzip(file,{allowDeflate:true,maxBytes:8*1024*1024});
+  const parser=new DOMParser();
+  const elements=(node,name)=>Array.from(node.getElementsByTagNameNS('*',name));
+  const xml=path=>{
+    const bytes=parts.get(path);
+    if(!bytes)throw Error('ساختار فایل فهرست Excel نامعتبر است.');
+    const content=dec.decode(bytes);
+    if(/<!DOCTYPE/i.test(content))throw Error('ساختار فایل فهرست Excel نامعتبر است.');
+    const doc=parser.parseFromString(content,'application/xml');
+    if(elements(doc,'parsererror').length)throw Error('خواندن فایل فهرست Excel ممکن نشد.');
+    return doc;
+  };
+  const links=elements(xml('xl/_rels/workbook.xml.rels'),'Relationship');
+  const target=link=>{
+    if(!link||link.getAttribute('TargetMode')==='External')throw Error('برگهٔ پروژه‌ها در فایل Excel یافت نشد.');
+    const url=new URL(link.getAttribute('Target'),'https://xlsx.invalid/xl/workbook.xml');
+    if(url.origin!=='https://xlsx.invalid')throw Error('مسیر برگهٔ پروژه‌ها نامعتبر است.');
+    return url.pathname.slice(1);
+  };
+  const sheet=elements(xml('xl/workbook.xml'),'sheet')[0];
+  const sheetId=sheet?Array.from(sheet.attributes).find(a=>a.localName==='id')?.value:undefined;
+  const rows=elements(xml(target(links.find(link=>link.getAttribute('Id')===sheetId))),'row');
+  const stringsLink=links.find(link=>link.getAttribute('Type')?.endsWith('/sharedStrings'));
+  const text=node=>elements(node,'t').map(part=>part.textContent).join('');
+  const strings=stringsLink?elements(xml(target(stringsLink)),'si').map(text):[];
+  function cells(row){
+    const values=new Map();
+    for(const cell of elements(row,'c')){
+      const column=/^[A-Z]+/.exec(cell.getAttribute('r')??'')?.[0];
+      if(!column)continue;
+      const kind=cell.getAttribute('t'),raw=elements(cell,'v')[0]?.textContent??'';
+      const value=kind==='inlineStr'?text(cell):kind==='s'?strings[Number(raw)]:raw;
+      values.set(column,{value:String(value??'').trim(),formula:elements(cell,'f').length>0});
+    }
+    return values;
+  }
+  const header=rows.find(row=>row.getAttribute('r')==='1');
+  if(!header)throw Error('عنوان ستون‌های فهرست Excel در ردیف اول یافت نشد.');
+  const headings=[...cells(header)].map(([column,cell])=>[cell.value,column]);
+  const columns=projectColumns.map(label=>headings.find(([name])=>name===label)?.[1]);
+  if(columns.some(column=>!column))throw Error('نام سه ستون فایل Excel را مانند فایل نمونه نگه دارید.');
+  const projects=[];
+  for(const row of rows){
+    if(row===header)continue;
+    const values=cells(row);
+    const fields=columns.map(column=>values.get(column));
+    if(fields.some(cell=>cell?.formula))throw Error('مشخصات پروژه را در Excel به‌صورت مقدار ثابت وارد کنید.');
+    const [id,name,manager]=fields.map(cell=>cell?.value??'');
+    if(id||name||manager)projects.push({id:latin(id),name,manager});
+  }
+  return projects;
 }
 
 const numericInputs={int:/^\d*$/,num:/^(?:\d+(?:\.\d*)?)?$/,temperature:/^[+-]?\d*(?:\.\d*)?$/,date:/^[\d/-]*$/};
@@ -330,7 +405,7 @@ const mobileReportStages=[
   ...['activities','materials'].map(key=>({title:groups[key].title,groups:[key]})),
   {title:mobileReportGroups.equipment.title,groups:['equipment']},
   ...['stops','issues'].map(key=>({title:groups[key].title,groups:[key]})),
-  {title:'توضیحات و عکس‌ها'},
+  {title:'عکس‌های مرتبط با فعالیت‌های انجام‌شده'},
   {title:'پیش‌نمایش'}
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
@@ -352,9 +427,9 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   const projectFields=mobile?
     '<h2>مشخصات پروژه</h2><div class="grid">'+
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
-    field('نام کارگاه','<input readonly value="'+esc(data.project.name)+'">')+
-    field('کد پروژه','<input readonly dir="ltr" value="'+esc(data.project.id)+'">')+
-    field('نام و نام خانوادگی سرپرست کارگاه','<input readonly value="'+esc(data.project.manager)+'">')+
+    field('نام کارگاه','<input readonly data-project-profile="name" value="'+esc(data.project.name)+'">')+
+    field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.id)+'">')+
+    field('نام و نام خانوادگی سرپرست کارگاه','<input readonly data-project-profile="manager" value="'+esc(data.project.manager)+'">')+
     '</div>':'';
   const weatherFields=mobile?
     '<h2 class="day-heading">وضعیت جوی</h2><div class="grid">'+
@@ -375,7 +450,9 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
   groupStages.forEach((stage,i)=>sections.push('<section data-step="'+(i+1)+'">'+stage.map(groupForm).join('<hr>')+'</section>'));
-  sections.push('<section data-step="'+(groupStages.length+1)+'"><h2>توضیحات و عکس‌ها</h2>'+field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>')+
+  const photoTitle=mobile?mobileReportStages.at(-2).title:'توضیحات و عکس‌ها';
+  sections.push('<section data-step="'+(groupStages.length+1)+'"><h2>'+photoTitle+'</h2>'+
+    (mobile?'':field('توضیحات آزاد','<textarea data-field="notes">'+esc(data.notes)+'</textarea>'))+
     (mobile?'<div class="grid bar">'+field('انتخاب از گالری','<input type="file" accept="image/*" multiple data-photo>')+field('گرفتن عکس','<input type="file" accept="image/*" capture="environment" data-photo>')+'</div>':'')+
     '<div class="photos">'+photoHtml(photos,mobile)+'</div></section>');
   container.innerHTML=sections.join('');
@@ -408,14 +485,6 @@ function editor(container,data,photos,options={},onChange=()=>{}){
         existing.count=count.value;
       }
       onChange();
-      return;
-    }
-    if(e.target.hasAttribute('data-project-select')){
-      const selected=projectList.find(item=>item.id===e.target.value);
-      data.project=selected?{...selected}:emptyProject();
-      onChange();
-      editor(container,data,photos,options,onChange);
-      container.querySelector('[data-project-select]').focus();
       return;
     }
     const {field:id}=e.target.dataset;
@@ -476,6 +545,13 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(add) [...container.querySelectorAll('[data-group="'+add+'"]')].at(-1)?.querySelector('input,select')?.focus();
   };
   container.onchange=e=>{
+    if(e.target.hasAttribute('data-project-select')){
+      const selected=projectList.find(item=>item.id===e.target.value);
+      data.project=selected?{...selected}:emptyProject();
+      for(const field of container.querySelectorAll('[data-project-profile]'))field.value=data.project[field.dataset.projectProfile];
+      onChange();
+      return;
+    }
     if(!e.target.hasAttribute('data-photo')) return;
     const skipped=[];
     for(const file of e.target.files){
