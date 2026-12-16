@@ -382,6 +382,16 @@ function mobileGroup(key){
   return {...group,fields};
 }
 const activityContractors=data=>[...new Set([companyWorkforce,...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
+function contractorDiscipline(data,contractor){
+  const disciplines=[...new Set(data.labor.filter(row=>String(row.contractor??'').trim()===contractor)
+    .map(row=>String(row.discipline??'').trim()).filter(Boolean))];
+  return disciplines.length===1?disciplines[0]:'';
+}
+function syncActivityDisciplines(data){
+  for(const row of data.activities){
+    if(row.contractor!==companyWorkforce)row.discipline=contractorDiscipline(data,row.contractor);
+  }
+}
 function personnelChecklist(rows){
   return '<h2>'+mobileReportGroups.personnel.title+'</h2>'+personnelTeams.map(({title,roles})=>
     '<details class="personnel-team" open><summary>'+title+'</summary>'+roles.map(role=>{
@@ -403,10 +413,15 @@ const mobileReportStages=[
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
   const {step=-1,mobile=false,projectList=[]}=options;
+  if(mobile)syncActivityDisciplines(data);
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
     if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
+    if(mobile&&key==='activities'&&id==='discipline'){
+      const control=choose(id,row[id],type);
+      return field(label,row.contractor===companyWorkforce?control:control.replace('<select ','<select disabled '));
+    }
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
     if(mobile&&id==='unit'&&hasMeasurementUnit(key)){
       const enabled=measurementQuantity(row.quantity)>0;
@@ -438,7 +453,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
     const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
-    const help=mobile&&key==='activities'?'<p class="status">«نیروی شرکتی» یا یکی از پیمانکاران ثبت‌شده در مرحلهٔ نیروی انسانی را انتخاب کنید.</p>':'';
+    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار از مرحلهٔ نیروی انسانی پر می‌شود. برای «نیروی شرکتی» رسته را انتخاب کنید.</p>':'';
     return '<div><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(g.addLabel??'افزودن ردیف')+'</button></div>';
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
@@ -492,6 +507,13 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='closedReason'&&data.status!=='تعطیل')return;
     target[id]=e.target.value;
+    if(mobile&&row?.dataset.group==='activities'&&id==='contractor'){
+      target.discipline=target.contractor===companyWorkforce?'':contractorDiscipline(data,target.contractor);
+      const discipline=row.querySelector('[data-field="discipline"]');
+      discipline.disabled=target.contractor!==companyWorkforce;
+      discipline.value=target.discipline;
+    }
+    if(mobile&&row?.dataset.group==='labor'&&['contractor','discipline'].includes(id))syncActivityDisciplines(data);
     if(mobile&&id==='quantity'&&row&&hasMeasurementUnit(row.dataset.group)){
       const unit=row.querySelector('[data-field="unit"]');
       const quantity=measurementQuantity(target.quantity);
@@ -844,6 +866,7 @@ function reportDay(){
   return {project,date,closedReason};
 }
 function reportRows(key){
+  if(key==='activities')syncActivityDisciplines(draft);
   const {title,fields}=mobileGroup(key);
   const rows=(Object.hasOwn(mobileReportGroups,key)?draft.formFields:draft)[key];
   return rows.map((raw,index)=>{
@@ -854,6 +877,9 @@ function reportRows(key){
       const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description');
       const options=key==='activities'&&id==='contractor'?activityContractors(draft):type;
       if(Array.isArray(options)){
+        if(key==='activities'&&id==='discipline'&&raw.contractor!==companyWorkforce&&!value){
+          throw Error(position+' · رستهٔ پیمانکار را در مرحلهٔ نیروی انسانی بررسی کنید؛ برای هر نام پیمانکار یک رستهٔ مشخص ثبت کنید.');
+        }
         if(!options.includes(value))throw Error(position+' · «'+label+'» را انتخاب کنید.');
       }else if(!optional&&!value)throw Error(position+' · «'+label+'» را وارد کنید.');
       if(type==='int'||type==='num'){
