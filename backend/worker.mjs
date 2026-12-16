@@ -1,0 +1,92 @@
+// Cloudflare Worker. DB is the existing D1 binding; OFFICE_PASSWORD is a dashboard secret.
+const ORIGIN='https://mrking840.github.io';
+const encode=new TextEncoder();
+const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+const digest=async value=>hex(await crypto.subtle.digest('SHA-256',encode.encode(value)));
+function equal(a,b){let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)d|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return d===0;}
+const initial=[{id:'koloni',name:'پروژه کلونی استام صنعت',manager:'مهندس دهقانی'},{id:'hezaroyekshahr-divar',name:'پروژه هزارو یک شهر - دیوار',manager:'مهندس خدادادی'}];
+async function initialize(db){
+ await db.batch([
+  db.prepare('CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, manager TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS limits (id TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL)'),
+  db.prepare('CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY)')
+ ]);
+ // One transaction seeds once, including when the active catalog is later deliberately emptied.
+ await db.batch([
+  ...initial.map(p=>db.prepare("INSERT OR IGNORE INTO projects (id,name,manager) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE id='seeded')").bind(p.id,p.name,p.manager)),
+  db.prepare("INSERT OR IGNORE INTO settings (id) VALUES ('seeded')")
+ ]);
+}
+function valid(p){
+ if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
+  typeof p.name!=='string'||!p.name.trim()||p.name.length>200||typeof p.manager!=='string'||!p.manager.trim()||p.manager.length>200)throw Error('مشخصات پروژه معتبر نیست.');
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim()};
+}
+async function body(request){
+ const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');
+ let parts=[],size=0;
+ try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>4096)throw Error('درخواست بیش از حد بزرگ است.');parts.push(value);}}
+ finally{await reader.cancel().catch(()=>{});}
+ return JSON.parse(await new Blob(parts).text());
+}
+async function limited(db,id,max,seconds){
+ const now=Math.floor(Date.now()/1000),bucket=Math.floor(now/seconds);
+ const row=await db.prepare('INSERT INTO limits(id,count,expires) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET count=count+1 RETURNING count').bind(id+':'+bucket,now+seconds).first();
+ return row.count>max;
+}
+export default {
+ async fetch(request,env){
+  const url=new URL(request.url),origin=request.headers.get('Origin');
+  const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Vary':'Origin',
+   'Access-Control-Allow-Origin':origin===ORIGIN?ORIGIN:'*','Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS',
+   'Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Max-Age':'600'};
+  const reply=(value,status=200)=>new Response(JSON.stringify(value),{status,headers});
+  if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
+  if(!['GET','HEAD'].includes(request.method)&&origin!==ORIGIN)return reply({error:'مبدأ درخواست مجاز نیست.'},403);
+  try{
+   if(!env.DB)return reply({error:'اتصال ذخیره‌سازی آماده نیست.'},503);
+   if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=16});
+   await initialize(env.DB);
+   if(url.pathname==='/projects'&&request.method==='GET'){
+    const {results}=await env.DB.prepare('SELECT id,name,manager FROM projects WHERE deleted=0 ORDER BY rowid').all();return reply(results);
+   }
+   if(url.pathname==='/login'&&request.method==='POST'){
+    if(typeof env.OFFICE_PASSWORD!=='string'||env.OFFICE_PASSWORD.length<16)return reply({error:'رمز اولیهٔ دفتر هنوز در سرویس تنظیم نشده است.'},503);
+    const ip=await digest(request.headers.get('CF-Connecting-IP')||'unknown');
+    if(await limited(env.DB,'global-login',60,60)||await limited(env.DB,'login:'+ip,5,900))return reply({error:'تعداد تلاش زیاد است. بعداً دوباره وارد شوید.'},429);
+    const data=await body(request);
+    if(typeof data.password!=='string'||data.password.length>256||!equal(await digest(data.password),await digest(env.OFFICE_PASSWORD)))return reply({error:'رمز دفتر درست نیست.'},401);
+    const token=hex(crypto.getRandomValues(new Uint8Array(32))),expires=Date.now()+12*60*60*1000;
+    await env.DB.batch([
+     env.DB.prepare('DELETE FROM sessions WHERE expires<?').bind(Date.now()),
+     env.DB.prepare('DELETE FROM limits WHERE expires<?').bind(Math.floor(Date.now()/1000)),
+     env.DB.prepare('INSERT INTO sessions(hash,expires) VALUES (?,?)').bind(await digest(token),expires)
+    ]);return reply({token,expires});
+   }
+   if(!['PUT','DELETE','POST'].includes(request.method))return reply({error:'مسیر پیدا نشد.'},404);
+   const token=request.headers.get('Authorization')?.replace(/^Bearer /,'')||'';
+   if(!/^[a-f0-9]{64}$/.test(token))return reply({error:'برای ذخیره، وارد دفتر شوید.'},401);
+   const hash=await digest(token),session=await env.DB.prepare('SELECT expires FROM sessions WHERE hash=?').bind(hash).first();
+   if(!session||session.expires<=Date.now())return reply({error:'ورود دفتر منقضی شده است. دوباره وارد شوید.'},401);
+   if(url.pathname==='/logout'&&request.method==='POST'){
+    await env.DB.prepare('DELETE FROM sessions WHERE hash=?').bind(hash).run();return reply({ok:true});
+   }
+   if(url.pathname!=='/projects'||!['PUT','DELETE'].includes(request.method))return reply({error:'مسیر پیدا نشد.'},404);
+   if(await limited(env.DB,'write:'+hash,120,60))return reply({error:'تعداد درخواست زیاد است. کمی صبر کنید.'},429);
+   const data=await body(request),p=valid(data.project),expected=data.expected===null?null:valid(data.expected);
+   if(expected&&expected.id!==p.id)return reply({error:'شناسهٔ پروژه قابل تغییر نیست. پروژهٔ جدید بسازید.'},400);
+   let result;
+   if(request.method==='DELETE'){
+    if(!expected)return reply({error:'پروژهٔ فعال را انتخاب کنید.'},400);
+    result=await env.DB.prepare('UPDATE projects SET deleted=1 WHERE id=? AND name=? AND manager=? AND deleted=0').bind(p.id,expected.name,expected.manager).run();
+   }else if(expected){
+    result=await env.DB.prepare('UPDATE projects SET name=?,manager=? WHERE id=? AND name=? AND manager=? AND deleted=0').bind(p.name,p.manager,p.id,expected.name,expected.manager).run();
+   }else{
+    result=await env.DB.prepare('INSERT INTO projects(id,name,manager) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,manager=excluded.manager,deleted=0 WHERE projects.deleted=1').bind(p.id,p.name,p.manager).run();
+   }
+   if(!result.meta.changes)return reply({error:'فهرست هم‌زمان تغییر کرده یا کد تکراری است. به‌روزرسانی فهرست را بزنید و دوباره بررسی کنید.'},409);
+   const {results}=await env.DB.prepare('SELECT id,name,manager FROM projects WHERE deleted=0 ORDER BY rowid').all();return reply(results);
+  }catch(e){if(e instanceof SyntaxError||/معتبر|درخواست|اطلاعات/.test(e.message))return reply({error:e.message},400);return reply({error:'ذخیره‌سازی فعلاً پاسخ نمی‌دهد. دوباره تلاش کنید.'},503);}
+ }
+};
