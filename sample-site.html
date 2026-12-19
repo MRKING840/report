@@ -4,6 +4,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.75}header{background:#123a38;color:#fff;padding:1.3rem max(1rem,calc((100vw - 72rem)/2));border-bottom:5px solid #d6aa59}header p{margin:0;color:#d4e9e4}h1{font-size:clamp(1.35rem,4vw,2.1rem);margin:.15rem 0}main{max-width:74rem;margin:1.2rem auto;padding:0 1rem 2rem}body.mobile main{max-width:46rem}section,.panel{background:var(--paper);border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,3vw,1.4rem);margin:0 0 1rem}h2,h3{line-height:1.35;margin:.25rem 0 1rem}h2{font-size:1.25rem}h3{font-size:1.05rem}button,input,textarea,select{font:inherit}button,.button{background:var(--accent);color:white;border:1px solid transparent;border-radius:.55rem;padding:.45rem .85rem;min-height:44px;cursor:pointer;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}.quiet{background:#e5efed;color:#153a35;border-color:var(--line)}label{display:grid;gap:.22rem;font-size:.94rem}input,select,textarea{width:100%;min-height:44px;border:1px solid #8da7a2;background:#fff;color:var(--ink);border-radius:.5rem;padding:.4rem .55rem}textarea{min-height:5rem;resize:vertical}[dir=ltr]{text-align:left}.grid,.row{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}.row{border:1px solid var(--line);padding:.75rem;border-radius:.65rem;margin:.5rem 0}.bar,.photos{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.7rem 0}p{overflow-wrap:anywhere}.status{color:var(--muted);margin:.4rem 0;white-space:pre-line}.error{color:var(--warn)}.status:empty{display:none}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.94rem;margin-bottom:.75rem}th,td{text-align:right;border-bottom:1px solid var(--line);padding:.45rem;min-width:5rem;overflow-wrap:anywhere}th{background:#e7f1ee}figure{margin:0;width:min(11rem,45%);overflow-wrap:anywhere}img{width:100%;height:8rem;object-fit:contain;background:#e7f1ee;border-radius:.5rem}figcaption{font-size:.875rem}.steps{display:flex;gap:.35rem;overflow:auto;padding-bottom:.5rem;margin-bottom:.8rem}.steps button{white-space:nowrap}progress{width:100%;accent-color:var(--accent)}a{color:var(--accent)}:focus-visible{outline:3px solid #b86f15;outline-offset:2px}.wrap{white-space:pre-wrap}[hidden]{display:none!important}@media print{body{background:#fff}header{background:#fff;color:#000;padding:0;border-bottom:1px solid}header p{color:#000}main{max-width:none;padding:0}section{border:0;padding:0}button,.no-print{display:none!important}tr,figure{break-inside:avoid}th{background:#eee}}
 
 .entry-suggestions{display:grid;gap:.3rem;padding:.5rem;border:1px solid var(--line);border-radius:.5rem;background:#f0f6f4;max-height:14rem;overflow:auto}.entry-suggestions button{text-align:right;font-size:.9em;white-space:pre-wrap;overflow-wrap:anywhere}.entry-suggestions small{color:var(--muted)}
+.speech-panel{margin-top:.65rem;padding:.7rem;border:1px solid var(--line);border-radius:.65rem;background:#f0f6f4}.speech-panel p{font-size:.875rem;margin:.35rem 0}.speech-panel .bar{margin:.5rem 0}.speech-panel button{font-size:.875rem;flex:1 1 8rem}.speech-preview{white-space:pre-wrap;color:var(--muted);border-inline-start:3px solid var(--accent);padding-inline-start:.5rem}.speech-preview:empty{display:none}
 
 .day-heading{margin-top:1.15rem}
 .mobile>header{padding-block:.65rem;line-height:1.35}
@@ -184,19 +185,19 @@ function report(raw){
   return clean;
 }
 function formalText(text){
-  let value=text.trim().replace(/[ييك]/g,c=>c==='ك'?'ک':'ی').replace(/[ \t]+/g,' ');
+  let value=String(text??'').trim().replace(/[يك]/g,c=>c==='ك'?'ک':'ی').replace(/[ \t]+/g,' ');
+  // Match whole Persian words: JavaScript's \b only understands Latin word boundaries.
+  const word=(from,to)=>{value=value.replace(new RegExp('(^|[^\\p{L}\\p{N}‌])(?:'+from+')(?=$|[^\\p{L}\\p{N}‌])','gu'),(_,prefix)=>prefix+to);};
   const substitutions=[
-    [/دست\s+ما\s+نرسید/gu,'به کارگاه تحویل نشد'],
-    [/نرسیده\s+دستمون/gu,'به کارگاه تحویل نشده است'],
-    [/می[‌ ]?خوایم/gu,'درخواست داریم'],
-    [/نتونستیم/gu,'امکان انجام کار را نداشتیم'],
-    [/رو تموم کردیم/gu,'را تکمیل کردیم'],
-    [/تموم شد/gu,'تکمیل شد'],
-    [/بخاطر/gu,'به‌دلیل'],
-    [/واسه/gu,'برای'],
-    [/اینا/gu,'این موارد']
+    ['اس|هس','است'],['نیس','نیست'],['شده‌س|شده س','شده است'],
+    ['می[‌ ]?خوایم','می‌خواهیم'],['نتونستیم','نتوانستیم'],
+    ['تموم','تمام'],['بخاطر','به‌دلیل'],['واسه','برای'],
+    ['اینا','این موارد'],['اونا','آن موارد'],['دستمون','دست ما'],
+    ['رو(?= (?:تمام کردیم|انجام دادیم|اجرا کردیم))','را']
   ];
-  for(const [pattern,replacement] of substitutions)value=value.replace(pattern,replacement);
+  for(const [from,to] of substitutions)word(from,to);
+  value=value.replace(/(^|[^\p{L}\p{N}‌])(ن?می) (شود|شوند|شد|شدند|کنیم|کند|کنند|کردیم|کرد|کردند|باشد|باشند|توانیم|تواند|توانند)(?=$|[^\p{L}\p{N}‌])/gu,'$1$2‌$3');
+  value=value.replace(/ +([،؛!؟])/gu,'$1').replace(/([،؛!؟])(?=[\p{L}])/gu,'$1 ');
   return value && !/[.!؟?؛…]$/.test(value)?value+'.':value;
 }
 const imgTypes=['image/jpeg','image/png','image/webp','image/gif','image/avif','image/heic','image/heif'];
@@ -357,6 +358,90 @@ async function readProjectWorkbook(file){
   return projects;
 }
 
+let activeDictation=null;
+function stopActiveDictation(){
+  if(activeDictation)activeDictation.finish(true);
+}
+function polishField(input,message){
+  const before=input.value,after=formalText(before);
+  if(before!==after){
+    input.polishUndo=before;
+    input.value=after;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  const undo=input.closest('[data-dictated]').querySelector('[data-undo-polish]');
+  undo.disabled=input.polishUndo===undefined;
+  if(message)message.textContent=!after?'ابتدا متن را تایپ یا دیکته کنید.':before===after?'متن بررسی شد؛ اصلاح دیگری لازم نبود.':'نگارش متن اصلاح شد؛ آن را بازبینی کنید.';
+}
+function startDictation(block){
+  stopActiveDictation();
+  const input=block.querySelector('textarea'),start=block.querySelector('[data-dictate]'),stop=block.querySelector('[data-stop-dictate]');
+  const status=block.querySelector('[data-speech-status]'),preview=block.querySelector('[data-speech-preview]');
+  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const fallback='اگر کیبورد گوشی از دیکتهٔ فارسی پشتیبانی می‌کند، زبان فارسی را انتخاب و میکروفون کیبورد را بزنید؛ تایپ دستی هم فعال است.';
+  if(!Speech){status.textContent='این مرورگر دیکتهٔ داخل فرم را پشتیبانی نمی‌کند. '+fallback;return;}
+  if(!window.isSecureContext){status.textContent='برای استفاده از میکروفون، فرم را از لینک امن HTTPS باز کنید.';return;}
+  let recognition,ended=false,failed=false,heard=false;
+  const seen=new Set();
+  const session={finish(abort=false){
+    if(ended)return;
+    ended=true;
+    if(activeDictation===session)activeDictation=null;
+    start.disabled=false;stop.hidden=true;preview.textContent='';
+    if(heard&&input.isConnected)polishField(input);
+    if(!failed)status.textContent=heard?'گفتار فارسی ثبت و نگارش آن مرتب شد؛ متن را بازبینی کنید.':'گفتاری ثبت نشد. دوباره شروع کنید یا از کیبورد استفاده کنید.';
+    if(abort)try{recognition?.abort();}catch{}
+  }};
+  try{
+    recognition=new Speech();
+    recognition.lang='fa-IR';
+    recognition.continuous=true;
+    recognition.interimResults=true;
+    recognition.maxAlternatives=1;
+    recognition.onstart=()=>{if(!ended)status.textContent='در حال گوش دادن به فارسی… برای پایان «توقف» را بزنید.';};
+    recognition.onresult=event=>{
+      if(ended||!input.isConnected){session.finish(true);return;}
+      const interim=[];
+      for(let i=0;i<event.results.length;i++){
+        const result=event.results[i],text=String(result[0]?.transcript??'').trim();
+        if(result.isFinal){
+          if(!seen.has(i)){
+            seen.add(i);
+            if(text){input.value=[input.value.trimEnd(),text].filter(Boolean).join(' ');heard=true;input.dispatchEvent(new Event('input',{bubbles:true}));}
+          }
+        }else if(text)interim.push(text);
+      }
+      preview.textContent=interim.join(' ');
+      status.textContent=heard?'متن ثبت شد؛ می‌توانید ادامه دهید یا «توقف» را بزنید.':'در حال گوش دادن به فارسی…';
+    };
+    recognition.onerror=event=>{
+      if(ended)return;
+      failed=true;
+      const errors={
+        'not-allowed':'اجازهٔ میکروفون یا تشخیص گفتار داده نشده است. در تنظیمات مرورگر اجازه بدهید و دوباره شروع کنید.',
+        'service-not-allowed':'سرویس تشخیص گفتار در این مرورگر در دسترس نیست. '+fallback,
+        'language-not-supported':'سرویس گفتار این مرورگر زبان فارسی را پشتیبانی نمی‌کند. '+fallback,
+        'audio-capture':'میکروفون در دسترس نیست؛ اتصال و مجوز آن را بررسی کنید.',
+        'network':'ارتباط با سرویس گفتار برقرار نشد. اینترنت را بررسی کنید و دوباره شروع کنید.',
+        'no-speech':'صدایی تشخیص داده نشد. دوباره شروع کنید و نزدیک میکروفون صحبت کنید.',
+        'aborted':'دیکته متوقف شد؛ متن ثبت‌شده حفظ شده است.'
+      };
+      status.textContent=errors[event.error]??'دیکتهٔ مرورگر در دسترس نبود. '+fallback;
+      session.finish(true);
+    };
+    recognition.onend=()=>session.finish();
+    session.stop=()=>{if(ended)return;try{recognition.stop();status.textContent='در حال دریافت بخش پایانی گفتار…';}catch{session.finish(true);}};
+    activeDictation=session;
+    recognition.start();
+    if(!ended){start.disabled=true;stop.hidden=false;status.textContent='در حال فعال‌کردن میکروفون فارسی…';}
+  }catch{
+    failed=true;status.textContent='میکروفون فعال نشد. مجوز مرورگر را بررسی کنید. '+fallback;session.finish(true);
+  }
+}
+// Stop recording as soon as the user leaves this page or switches apps.
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopActiveDictation();});
+window.addEventListener('pagehide',stopActiveDictation);
+
 const numericInputs={int:/^\d*$/,num:/^(?:\d+(?:\.\d*)?)?$/,temperature:/^[+-]?\d*(?:\.\d*)?$/,date:/^[\d/-]*$/};
 const validNumericInput=(type,value)=>numericInputs[type].test(latin(value).replace('−','-').replace('٫','.'));
 function textInput(id,value,type,disabled=false){
@@ -368,8 +453,11 @@ function textInput(id,value,type,disabled=false){
 const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
 const field=(label,control)=>'<label>'+label+control+'</label>';
 function dictated(id,label,value){
-  return '<div>'+field(label,'<textarea data-field="'+id+'">'+esc(value)+'</textarea>')+
-    '<div class="bar"><button type="button" class="quiet" data-dictate>دیکتهٔ فارسی</button><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button></div><p class="status" role="status"></p></div>';
+  return '<div data-dictated>'+field(label,'<textarea lang="fa" dir="rtl" data-field="'+id+'">'+esc(value)+'</textarea>')+
+    '<div class="bar"><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button><button type="button" class="quiet" data-undo-polish disabled>برگرداندن متن قبلی</button></div><p class="status" data-polish-status role="status"></p>'+
+    '<div class="speech-panel"><strong>استفاده از میکروفون</strong><p>فارسی صحبت کنید تا متن در کادر بالا نوشته شود. دیکته ممکن است به اینترنت نیاز داشته باشد.</p>'+
+    '<div class="bar"><button type="button" data-dictate>🎙 شروع دیکتهٔ فارسی</button><button type="button" class="quiet" data-stop-dictate hidden>توقف</button><button type="button" class="quiet" data-keyboard>استفاده از کیبورد</button></div>'+
+    '<p class="status" data-speech-status role="status"></p><p class="speech-preview" data-speech-preview aria-live="polite"></p></div></div>';
 }
 const weatherOptions=['صاف','بارانی','ابری','طوفانی','برفی','یخبندان'];
 const companyWorkforce='نیروی شرکتی';
@@ -456,6 +544,7 @@ const mobileReportStages=[
   {title:'پیش‌نمایش'}
 ];
 function editor(container,data,photos,options={},onChange=()=>{}){
+  stopActiveDictation();
   const {step=-1,mobile=false,projectList=[]}=options;
   if(mobile){
     for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===row.contractor);if(official)row.discipline=official.discipline;}
@@ -602,24 +691,16 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   container.onclick=e=>{
     const b=e.target.closest('button');
     if(!b) return;
-    if(b.hasAttribute('data-polish')||b.hasAttribute('data-dictate')){
-      const input=b.parentElement.parentElement.querySelector('textarea');
-      const message=b.parentElement.nextElementSibling;
-      const update=value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
-      if(b.hasAttribute('data-polish')){update(formalText(input.value));return;}
-      const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-      if(!Speech){message.textContent='از میکروفون کیبورد فارسی گوشی یا تایپ استفاده کنید.';return;}
-      try{
-        const recognition=new Speech();
-        recognition.lang='fa-IR';
-        recognition.onresult=event=>{
-          if(input.isConnected)update(formalText([input.value.trim(),event.results[0][0].transcript.trim()].filter(Boolean).join(' ')));
-          message.textContent='متن دیکته را بازبینی کنید.';
-        };
-        recognition.onerror=()=>{message.textContent='دیکته در دسترس نبود. میکروفون کیبورد گوشی را امتحان کنید.';};
-        recognition.onend=()=>{b.disabled=false;};
-        recognition.start();b.disabled=true;message.textContent='در حال گوش دادن…';
-      }catch{message.textContent='دیکته در دسترس نبود. میکروفون کیبورد گوشی را امتحان کنید.';}
+    if(b.matches('[data-polish],[data-undo-polish],[data-dictate],[data-stop-dictate],[data-keyboard]')){
+      const block=b.closest('[data-dictated]'),input=block.querySelector('textarea'),message=block.querySelector('[data-polish-status]');
+      if(b.hasAttribute('data-polish')){stopActiveDictation();polishField(input,message);}
+      else if(b.hasAttribute('data-undo-polish')){
+        stopActiveDictation();
+        if(input.polishUndo!==undefined){input.value=input.polishUndo;delete input.polishUndo;input.dispatchEvent(new Event('input',{bubbles:true}));b.disabled=true;message.textContent='متن پیش از مرتب‌سازی برگردانده شد.';}
+      }
+      else if(b.hasAttribute('data-dictate'))startDictation(block);
+      else if(b.hasAttribute('data-stop-dictate'))activeDictation?.stop();
+      else {stopActiveDictation();input.focus();block.querySelector('[data-speech-status]').textContent='کیبورد فارسی را انتخاب کنید. اگر دیکتهٔ فارسی در کیبورد موجود است، میکروفون آن را بزنید.';}
       return;
     }
     const {add,delete:del,index,removePhoto}=b.dataset;
@@ -630,6 +711,16 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     onChange(); editor(container,data,photos,options,onChange);
     if(add) [...container.querySelectorAll('[data-group="'+add+'"]')].at(-1)?.querySelector('input,select')?.focus();
   };
+  container.onpointerdown=e=>{
+    // Keep focus while pressing writing controls so suggestions cannot move the button mid-tap.
+    if(e.target.closest('[data-dictated] button'))e.preventDefault();
+  };
+  if(!container.polishListener){
+    container.polishListener=true;
+    container.addEventListener('focusout',e=>{
+      if(e.target.matches('[data-dictated] textarea')&&!activeDictation)polishField(e.target);
+    });
+  }
   container.onchange=e=>{
     if(e.target.hasAttribute('data-project-select')){
       const selected=projectList.find(item=>item.id===e.target.value);
@@ -697,6 +788,7 @@ function attachEntryHistory(container,data){
   let active;
   const hide=()=>{panel.hidden=true;panel.remove();};
   const show=element=>{
+    if(document.activeElement!==element){hide();return;}
     if(!entryHistoryField(element,container.entryHistoryData)){hide();return;}
     const suggestions=entrySuggestions(element,container.entryHistoryData);if(!suggestions.length){hide();return;}
     active=element;panel.replaceChildren();
