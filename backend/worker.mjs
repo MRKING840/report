@@ -14,9 +14,18 @@ function catalog(value={}){
   const list=[...new Set(rows.map(item=>item.trim()))];return list.length?[[key,list]]:[];
  }));
 }
+function contractors(value=[]){
+ if(!Array.isArray(value)||value.length>100)throw Error('فهرست پیمانکاران معتبر نیست.');
+ const names=new Set();return value.map(row=>{
+  const name=typeof row?.name==='string'?row.name.trim():'';
+  if(!name||name.length>200||names.has(name)||!disciplines.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار معتبر نیست یا نام تکراری است.');
+  names.add(name);return {name,discipline:row.discipline};
+ });
+}
+function config(p){return {...p.activityCatalog,...(p.contractors.length?{_contractors:p.contractors}:{})};}
 async function projects(db){
  const {results}=await db.prepare("SELECT p.id,p.name,p.manager,COALESCE(a.catalog,'{}') AS catalog FROM projects p LEFT JOIN project_activities a ON a.project_id=p.id WHERE p.deleted=0 ORDER BY p.rowid").all();
- return results.map(({catalog:value,...p})=>({...p,activityCatalog:JSON.parse(value)}));
+ return results.map(({catalog:value,...p})=>{const {_contractors=[],...activityCatalog}=JSON.parse(value);return {...p,activityCatalog,contractors:_contractors};});
 }
 async function initialize(db){
  await db.batch([
@@ -35,7 +44,7 @@ async function initialize(db){
 function valid(p){
  if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
   typeof p.name!=='string'||!p.name.trim()||p.name.length>200||typeof p.manager!=='string'||!p.manager.trim()||p.manager.length>200)throw Error('مشخصات پروژه معتبر نیست.');
- return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog)};
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog),contractors:contractors(p.contractors)};
 }
 async function body(request){
  const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');
@@ -91,7 +100,7 @@ export default {
    const data=await body(request),p=valid(data.project),expected=data.expected===null?null:valid(data.expected);
    if(expected&&expected.id!==p.id)return reply({error:'شناسهٔ پروژه قابل تغییر نیست. پروژهٔ جدید بسازید.'},400);
    let statement;
-   const previous=expected?JSON.stringify(expected.activityCatalog):'{}';
+   const previous=expected?JSON.stringify(config(expected)):'{}';
    const sameCatalog=" AND COALESCE((SELECT catalog FROM project_activities WHERE project_id=projects.id),'{}')=?";
    if(request.method==='DELETE'){
     if(!expected)return reply({error:'پروژهٔ فعال را انتخاب کنید.'},400);
@@ -101,7 +110,7 @@ export default {
    }else{
     statement=env.DB.prepare('INSERT INTO projects(id,name,manager) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,manager=excluded.manager,deleted=0 WHERE projects.deleted=1').bind(p.id,p.name,p.manager);
    }
-   const [result]=await env.DB.batch([statement,...(request.method==='DELETE'?[]:[env.DB.prepare('INSERT INTO project_activities(project_id,catalog) SELECT ?,? WHERE changes()=1 ON CONFLICT(project_id) DO UPDATE SET catalog=excluded.catalog').bind(p.id,JSON.stringify(p.activityCatalog))])]);
+   const [result]=await env.DB.batch([statement,...(request.method==='DELETE'?[]:[env.DB.prepare('INSERT INTO project_activities(project_id,catalog) SELECT ?,? WHERE changes()=1 ON CONFLICT(project_id) DO UPDATE SET catalog=excluded.catalog').bind(p.id,JSON.stringify(config(p)))])]);
    if(!result.meta.changes)return reply({error:'فهرست هم‌زمان تغییر کرده یا کد تکراری است. به‌روزرسانی فهرست را بزنید و دوباره بررسی کنید.'},409);
    return reply(await projects(env.DB));
   }catch(e){if(e instanceof SyntaxError||/معتبر|درخواست|اطلاعات/.test(e.message))return reply({error:e.message},400);return reply({error:'ذخیره‌سازی فعلاً پاسخ نمی‌دهد. دوباره تلاش کنید.'},503);}
