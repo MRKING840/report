@@ -177,7 +177,7 @@ function number(s,integer=false){
 }
 function report(raw){
   if(raw?.version!==1 || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(raw.project?.id) || typeof raw.project?.name!=='string' || !raw.project.name.trim()) throw Error('ساختار گزارش یا شناسهٔ پروژه ناسازگار است.');
-  if(!['کاری','تعطیل'].includes(raw.status)) throw Error('وضعیت روز نامعتبر است.');
+  if(!['کاری','تعطیل','فعال','غیر فعال'].includes(raw.status)) throw Error('وضعیت پروژه نامعتبر است.');
   const clean={version:1,project:{id:raw.project.id,name:raw.project.name}, date:day(raw.date).text,status:raw.status, closedReason:String(raw.closedReason??''),notes:String(raw.notes??'')};
   if(typeof raw.project.manager==='string'&&raw.project.manager.trim())clean.project.manager=raw.project.manager.trim();
   if(raw.formFields && typeof raw.formFields==='object') clean.formFields=clone(raw.formFields);
@@ -470,12 +470,12 @@ const field=(label,control)=>'<label>'+label+control+'</label>';
 function temperatureField(id,label,value){
   return '<div class="temperature-field">'+field(label,textInput(id,value,'temperature'))+'<button type="button" class="quiet" data-temperature-sign="'+id+'" aria-label="تغییر علامت '+label+'">− / +</button></div>';
 }
-function dictated(id,label,value){
+function dictated(id,label,value,microphone=true){
   return '<div data-dictated>'+field(label,'<textarea lang="fa" dir="rtl" data-field="'+id+'">'+esc(value)+'</textarea>')+
     '<div class="bar"><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button><button type="button" class="quiet" data-undo-polish disabled>برگرداندن متن قبلی</button></div><p class="status" data-polish-status role="status"></p>'+
-    '<div class="speech-panel"><strong>استفاده از میکروفون</strong><p>فارسی صحبت کنید تا متن در کادر بالا نوشته شود. دیکته ممکن است به اینترنت نیاز داشته باشد.</p>'+
+    (microphone?'<div class="speech-panel"><strong>استفاده از میکروفون</strong><p>فارسی صحبت کنید تا متن در کادر بالا نوشته شود. دیکته ممکن است به اینترنت نیاز داشته باشد.</p>'+
     '<div class="bar"><button type="button" data-dictate>🎙 شروع دیکتهٔ فارسی</button><button type="button" class="quiet" data-stop-dictate hidden>توقف</button><button type="button" class="quiet" data-keyboard>استفاده از کیبورد</button></div>'+
-    '<p class="status" data-speech-status role="status"></p><p class="speech-preview" data-speech-preview aria-live="polite"></p></div></div>';
+    '<p class="status" data-speech-status role="status"></p><p class="speech-preview" data-speech-preview aria-live="polite"></p></div>':'')+'</div>';
 }
 const weatherOptions=['صاف','بارانی','ابری','طوفانی','برفی','یخبندان'];
 const companyWorkforce='نیروی شرکتی';
@@ -566,6 +566,8 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   stopActiveDictation();
   const {step=-1,mobile=false,projectList=[]}=options;
   if(mobile){
+    if(data.status==='کاری')data.status='فعال';
+    if(data.status==='تعطیل')data.status='غیر فعال';
     for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===row.contractor);if(official)row.discipline=official.discipline;}
     for(const row of [...data.labor,...data.activities])row.discipline=currentDiscipline(row.discipline);
     syncActivityDisciplines(data);syncSubActivities(data);
@@ -586,7 +588,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='activities'&&id==='subActivity'){
       return field(label,subActivityControl(data,row));
     }
-    if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id]);
+    if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id],key!=='activities');
     if(id==='unit'&&hasMeasurementUnit(key)){
       const enabled=!mobile||measurementQuantity(row.quantity)>0;
       const control=choose(id,enabled?row[id]:'',measurementUnits);
@@ -613,8 +615,8 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   sections.push('<section data-step="0">'+projectFields+'<h2 class="day-heading">مشخصات روز</h2><div class="grid">'+
     field('تاریخ شمسی',textInput('date',data.date,'date'))+
     (mobile?field('روز هفته','<input readonly data-weekday value="'+esc(weekday(data.date))+'">'):'')+
-    field('وضعیت روز',choose('status',data.status,['کاری','تعطیل'],false))+
-    field('علت تعطیلی',textInput('closedReason',data.status==='تعطیل'?data.closedReason:'',undefined,data.status!=='تعطیل'))+'</div>'+weatherFields+'</section>');
+    field(mobile?'وضعیت پروژه':'وضعیت روز / پروژه',choose('status',data.status,mobile?['فعال','غیر فعال']:['کاری','تعطیل','فعال','غیر فعال'],false))+
+    field(mobile?'علت غیر فعالی':'علت تعطیلی / غیر فعالی',textInput('closedReason',['تعطیل','غیر فعال'].includes(data.status)?data.closedReason:'',undefined,!['تعطیل','غیر فعال'].includes(data.status)))+'</div>'+weatherFields+'</section>');
   function groupForm(key){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
@@ -675,7 +677,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       e.target.value=target[id]??'';
       return;
     }
-    if(id==='closedReason'&&data.status!=='تعطیل')return;
+    if(id==='closedReason'&&!['تعطیل','غیر فعال'].includes(data.status))return;
     target[id]=e.target.value;
     if(mobile&&row?.dataset.group==='labor'&&id==='contractor'&&officialContractors(data).length){
       target.discipline=officialContractors(data).find(item=>item.name===target.contractor)?.discipline??'';
@@ -707,7 +709,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='status'&&!row){
       const reason=container.querySelector('[data-field="closedReason"]');
-      reason.disabled=data.status!=='تعطیل';
+      reason.disabled=!['تعطیل','غیر فعال'].includes(data.status);
       if(reason.disabled)reason.value=data.closedReason='';
     }
     onChange();
@@ -806,7 +808,7 @@ function period(records,{project,contractor,start,end,approved=true}){
     const date=jalali(i*86400000);
     for(const [pid,name] of projects){
       const record=map.get(pid+'|'+date), r=record?.data;
-      calendar.push([name,date,!record?'گزارش ثبت نشده':record.approved?r.status:'در انتظار بررسی'+(r.status==='تعطیل'?' · تعطیل':''),r?.closedReason]);
+      calendar.push([name,date,!record?'گزارش ثبت نشده':record.approved?r.status:'در انتظار بررسی'+(['تعطیل','غیر فعال'].includes(r.status)?' · '+r.status:''),r?.closedReason]);
       if(!record || (approved&&!record.approved))continue;
       for(const row of r.materials) aggregate(materials,JSON.stringify([row.name,row.unit,row.event]),{quantity:row.quantity});
       for(const row of r.activities.filter(x=>match(x.contractor))){
