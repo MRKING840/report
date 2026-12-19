@@ -566,6 +566,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   stopActiveDictation();
   const {step=-1,mobile=false,projectList=[]}=options;
   if(mobile){
+    data.formFields.workStart??='08:00';data.formFields.workEnd??='17:00';
     if(data.status==='کاری')data.status='فعال';
     if(data.status==='تعطیل')data.status='غیر فعال';
     for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===row.contractor);if(official)row.discipline=official.discipline;}
@@ -616,7 +617,8 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     field('تاریخ شمسی',textInput('date',data.date,'date'))+
     (mobile?field('روز هفته','<input readonly data-weekday value="'+esc(weekday(data.date))+'">'):'')+
     field(mobile?'وضعیت پروژه':'وضعیت روز / پروژه',choose('status',data.status,mobile?['فعال','غیر فعال']:['کاری','تعطیل','فعال','غیر فعال'],false))+
-    field(mobile?'علت غیر فعالی':'علت تعطیلی / غیر فعالی',textInput('closedReason',['تعطیل','غیر فعال'].includes(data.status)?data.closedReason:'',undefined,!['تعطیل','غیر فعال'].includes(data.status)))+'</div>'+weatherFields+'</section>');
+    field(mobile?'علت غیر فعالی':'علت تعطیلی / غیر فعالی',textInput('closedReason',['تعطیل','غیر فعال'].includes(data.status)?data.closedReason:'',undefined,!['تعطیل','غیر فعال'].includes(data.status)))+'</div>'+
+    (mobile?'<h2 class="day-heading">ساعت کاری کارگاه</h2><div class="grid">'+field('ساعت شروع کارگاه',textInput('workStart',data.formFields.workStart,'time'))+field('ساعت پایان کارگاه',textInput('workEnd',data.formFields.workEnd,'time'))+'</div>':'')+weatherFields+'</section>');
   function groupForm(key){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
@@ -671,7 +673,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(!id) return;
     const row=e.target.closest('[data-group]');
     const target=row?rowsOwner(row.dataset.group)[row.dataset.group][row.dataset.index]:
-      mobile&&['weather','minTemperature','maxTemperature'].includes(id)?data.formFields:data;
+      mobile&&['weather','minTemperature','maxTemperature','workStart','workEnd'].includes(id)?data.formFields:data;
     const type=e.target.dataset.numeric;
     if(type&&!validNumericInput(type,e.target.value)){
       e.target.value=target[id]??'';
@@ -868,6 +870,7 @@ function managerFields(r){
   const rows=key=>Array.isArray(fields[key])?fields[key].filter(row=>row&&typeof row==='object'&&!Array.isArray(row)):[];
   const temperature=key=>Number.isFinite(fields[key])?fields[key]:null;
   return {
+    workStart:typeof fields.workStart==='string'?fields.workStart:'',workEnd:typeof fields.workEnd==='string'?fields.workEnd:'',
     weather:typeof fields.weather==='string'?fields.weather:'',
     minTemperature:temperature('minTemperature'),maxTemperature:temperature('maxTemperature'),
     personnel:rows('personnel').filter(row=>typeof row.role==='string'&&row.role&&Number.isFinite(row.count)&&row.count>0),
@@ -945,6 +948,7 @@ function managerOverview(r){
   const weatherLine=[weather.weather,weather.minTemperature===null?'':'کمترین دما '+fmt(weather.minTemperature)+' °C',
     weather.maxTemperature===null?'':'بیشترین دما '+fmt(weather.maxTemperature)+' °C'].filter(Boolean).join(' · ');
   return (r.closedReason?'<p>'+esc(displayFa(r.closedReason))+'</p>':'')+'<div class="report-grid">'+
+    (weather.workStart&&weather.workEnd?block('ساعت کاری کارگاه','<p>از '+esc(weather.workStart)+' تا '+esc(weather.workEnd)+'</p>'):'')+
     (weatherLine?block('وضعیت جوی','<p>'+esc(weatherLine)+'</p>'):'')+
     block('موانع، درخواست‌ها و توقف‌ها',
       '<h4>موانع</h4>'+render('barrier')+'<h4>درخواست‌ها</h4>'+render('request')+'<h4>توقف‌ها</h4>'+render('stops'),true)+
@@ -1170,7 +1174,7 @@ function reportWorkbookSheets(reports){
   const ordered=[...reports].sort((a,b)=>a.date.localeCompare(b.date));
   const names=[...new Set(ordered.map(projectName))].join('، ');
   const caption=names+(ordered.length?' | '+ordered[0].date+' تا '+ordered.at(-1).date:'');
-  const summary={title:'مشخصات روزها',headers:['روز هفته','تاریخ شمسی','پروژه','کد پروژه','سرپرست کارگاه','نوع روز','علت تعطیلی','وضعیت جوی','کمترین دما (°C)','بیشترین دما (°C)','توضیحات روز'],rows:[]};
+  const summary={title:'مشخصات روزها',headers:['روز هفته','تاریخ شمسی','پروژه','کد پروژه','سرپرست کارگاه','نوع روز','علت تعطیلی','وضعیت جوی','کمترین دما (°C)','بیشترین دما (°C)','توضیحات روز','ساعت شروع کارگاه','ساعت پایان کارگاه'],rows:[]};
   const totals={title:'آمار روزانه کارگاه',headers:['روز هفته','تاریخ','جمع نیروهای شرکت','جمع نیروهای پیمانکار','جمع ماشین آلات','وضعیت کارگاه','وضعیت آب و هوا'],rows:[]};
   const materials={title:'مصالح',headers:['روز هفته','تاریخ شمسی','محصول','وزن / مقدار','واحد اندازه‌گیری','نوع','توضیحات'],rows:[]};
   const expected={...materials,title:'مصالح مورد انتظار',rows:[]};
@@ -1178,7 +1182,7 @@ function reportWorkbookSheets(reports){
   const sections=new Map();
   for(const r of ordered){
     const weather=managerFields(r),week=weekday(r.date);
-    summary.rows.push([week,r.date,projectName(r),r.project.id,projectManager(r),r.status,r.closedReason,weather.weather,weather.minTemperature,weather.maxTemperature,r.notes]);
+    summary.rows.push([week,r.date,projectName(r),r.project.id,projectManager(r),r.status,r.closedReason,weather.weather,weather.minTemperature,weather.maxTemperature,r.notes,weather.workStart,weather.workEnd]);
     totals.rows.push([week,r.date,sum(weather.personnel,['count']),sum(r.labor,['workers','supervisors']),sum(weather.equipment,['count']),r.status,weather.weather]);
     for(const row of r.materials)(row.event==='مورد انتظار'?expected:materials).rows.push([week,r.date,row.name,row.quantity,row.unit,row.event,row.delivery]);
     for(const [key,table] of Object.entries(managerTables(r))){

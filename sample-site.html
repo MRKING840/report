@@ -561,6 +561,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   stopActiveDictation();
   const {step=-1,mobile=false,projectList=[]}=options;
   if(mobile){
+    data.formFields.workStart??='08:00';data.formFields.workEnd??='17:00';
     if(data.status==='کاری')data.status='فعال';
     if(data.status==='تعطیل')data.status='غیر فعال';
     for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===row.contractor);if(official)row.discipline=official.discipline;}
@@ -611,7 +612,8 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     field('تاریخ شمسی',textInput('date',data.date,'date'))+
     (mobile?field('روز هفته','<input readonly data-weekday value="'+esc(weekday(data.date))+'">'):'')+
     field(mobile?'وضعیت پروژه':'وضعیت روز / پروژه',choose('status',data.status,mobile?['فعال','غیر فعال']:['کاری','تعطیل','فعال','غیر فعال'],false))+
-    field(mobile?'علت غیر فعالی':'علت تعطیلی / غیر فعالی',textInput('closedReason',['تعطیل','غیر فعال'].includes(data.status)?data.closedReason:'',undefined,!['تعطیل','غیر فعال'].includes(data.status)))+'</div>'+weatherFields+'</section>');
+    field(mobile?'علت غیر فعالی':'علت تعطیلی / غیر فعالی',textInput('closedReason',['تعطیل','غیر فعال'].includes(data.status)?data.closedReason:'',undefined,!['تعطیل','غیر فعال'].includes(data.status)))+'</div>'+
+    (mobile?'<h2 class="day-heading">ساعت کاری کارگاه</h2><div class="grid">'+field('ساعت شروع کارگاه',textInput('workStart',data.formFields.workStart,'time'))+field('ساعت پایان کارگاه',textInput('workEnd',data.formFields.workEnd,'time'))+'</div>':'')+weatherFields+'</section>');
   function groupForm(key){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
@@ -666,7 +668,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(!id) return;
     const row=e.target.closest('[data-group]');
     const target=row?rowsOwner(row.dataset.group)[row.dataset.group][row.dataset.index]:
-      mobile&&['weather','minTemperature','maxTemperature'].includes(id)?data.formFields:data;
+      mobile&&['weather','minTemperature','maxTemperature','workStart','workEnd'].includes(id)?data.formFields:data;
     const type=e.target.dataset.numeric;
     if(type&&!validNumericInput(type,e.target.value)){
       e.target.value=target[id]??'';
@@ -837,6 +839,7 @@ function managerFields(r){
   const rows=key=>Array.isArray(fields[key])?fields[key].filter(row=>row&&typeof row==='object'&&!Array.isArray(row)):[];
   const temperature=key=>Number.isFinite(fields[key])?fields[key]:null;
   return {
+    workStart:typeof fields.workStart==='string'?fields.workStart:'',workEnd:typeof fields.workEnd==='string'?fields.workEnd:'',
     weather:typeof fields.weather==='string'?fields.weather:'',
     minTemperature:temperature('minTemperature'),maxTemperature:temperature('maxTemperature'),
     personnel:rows('personnel').filter(row=>typeof row.role==='string'&&row.role&&Number.isFinite(row.count)&&row.count>0),
@@ -914,6 +917,7 @@ function managerOverview(r){
   const weatherLine=[weather.weather,weather.minTemperature===null?'':'کمترین دما '+fmt(weather.minTemperature)+' °C',
     weather.maxTemperature===null?'':'بیشترین دما '+fmt(weather.maxTemperature)+' °C'].filter(Boolean).join(' · ');
   return (r.closedReason?'<p>'+esc(displayFa(r.closedReason))+'</p>':'')+'<div class="report-grid">'+
+    (weather.workStart&&weather.workEnd?block('ساعت کاری کارگاه','<p>از '+esc(weather.workStart)+' تا '+esc(weather.workEnd)+'</p>'):'')+
     (weatherLine?block('وضعیت جوی','<p>'+esc(weatherLine)+'</p>'):'')+
     block('موانع، درخواست‌ها و توقف‌ها',
       '<h4>موانع</h4>'+render('barrier')+'<h4>درخواست‌ها</h4>'+render('request')+'<h4>توقف‌ها</h4>'+render('stops'),true)+
@@ -1101,7 +1105,7 @@ function imagePdf(images,pixelWidth,pixelHeight){
 const {id:formId,projects:embeddedProjects}=JSON.parse(document.querySelector('#project').textContent);
 const emptyProject=()=>({id:'',name:'',manager:''});
 const blank=()=>({version:1,project:emptyProject(),date:today(),status:'فعال',closedReason:'',labor:[],activities:[],materials:[],stops:[],issues:[],
-  formFields:{weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
+  formFields:{workStart:'08:00',workEnd:'17:00',weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
 let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile, reviewFile, savedDraft, projectList=[];
 let localReportHistory={reports:{},drafts:{}};
 let confirmedRevision=-1,dailyFile;
@@ -1149,6 +1153,15 @@ function weatherData(fields){
   const minTemperature=temperature('minTemperature','کمترین دما'),maxTemperature=temperature('maxTemperature','بیشترین دما');
   if(minTemperature>maxTemperature)throw Error('کمترین دما نمی‌تواند از بیشترین دما بیشتر باشد.');
   return {weather:fields.weather,minTemperature,maxTemperature};
+}
+function workingHoursData(fields){
+  const result={};
+  for(const [key,label] of [['workStart','ساعت شروع کارگاه'],['workEnd','ساعت پایان کارگاه']]){
+    const value=latin(fields[key]).trim();
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))throw Error(label+' را وارد کنید.');
+    result[key]=value;
+  }
+  return result;
 }
 function reportDay(){
   const project=selectedProject();
@@ -1198,7 +1211,7 @@ function reportRows(key){
 const previewGroups=Object.fromEntries(Object.keys(groups).map(key=>[key,mobileGroup(key)]));
 function reportData(){
   const day=reportDay();
-  const formFields={...weatherData(draft.formFields)};
+  const formFields={...weatherData(draft.formFields),...workingHoursData(draft.formFields)};
   for(const key of Object.keys(mobileReportGroups))formFields[key]=reportRows(key);
   const rows=Object.fromEntries(Object.keys(groups).map(key=>[key,reportRows(key)]));
   return report({...draft,...day,...rows,notes:'',formFields});
@@ -1209,7 +1222,7 @@ function mobileDetails(fields){
     fields.minTemperature===null?'':'کمترین دما '+fields.minTemperature+' °C',
     fields.maxTemperature===null?'':'بیشترین دما '+fields.maxTemperature+' °C'
   ].filter(Boolean);
-  return (weather.length?'<h3>وضعیت جوی</h3><p>'+esc(weather.join(' · '))+'</p>':'')+
+  return '<h3>ساعت کاری کارگاه</h3><p>از '+esc(fields.workStart)+' تا '+esc(fields.workEnd)+'</p>'+(weather.length?'<h3>وضعیت جوی</h3><p>'+esc(weather.join(' · '))+'</p>':'')+
     Object.entries(mobileReportGroups).map(([key,{title,fields:columns}])=>
       fields[key].length?'<h3>'+title+'</h3>'+table(columns.map(column=>column[1]),fields[key].map(row=>columns.map(([id])=>row[id]))):'').join('');
 }
@@ -1292,6 +1305,7 @@ function move(delta){
       if(step===0){
         reportDay();
         weatherData(draft.formFields);
+        workingHoursData(draft.formFields);
         changed();
       }
       for(const key of mobileReportStages[step].groups??[])reportRows(key);
