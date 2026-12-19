@@ -3,6 +3,8 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>دفتر گزارش‌های کارگاه</title><style>:root{color-scheme:light;--ink:#172a2d;--muted:#476064;--line:#cbd9d7;--paper:#fff;--bg:#edf3f2;--accent:#075b50;--warn:#8b330e;font-family:Tahoma,Arial,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.75}header{background:#123a38;color:#fff;padding:1.3rem max(1rem,calc((100vw - 72rem)/2));border-bottom:5px solid #d6aa59}header p{margin:0;color:#d4e9e4}h1{font-size:clamp(1.35rem,4vw,2.1rem);margin:.15rem 0}main{max-width:74rem;margin:1.2rem auto;padding:0 1rem 2rem}body.mobile main{max-width:46rem}section,.panel{background:var(--paper);border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,3vw,1.4rem);margin:0 0 1rem}h2,h3{line-height:1.35;margin:.25rem 0 1rem}h2{font-size:1.25rem}h3{font-size:1.05rem}button,input,textarea,select{font:inherit}button,.button{background:var(--accent);color:white;border:1px solid transparent;border-radius:.55rem;padding:.45rem .85rem;min-height:44px;cursor:pointer;text-decoration:none;display:inline-block}button:disabled{opacity:.55;cursor:default}.quiet{background:#e5efed;color:#153a35;border-color:var(--line)}label{display:grid;gap:.22rem;font-size:.94rem}input,select,textarea{width:100%;min-height:44px;border:1px solid #8da7a2;background:#fff;color:var(--ink);border-radius:.5rem;padding:.4rem .55rem}textarea{min-height:5rem;resize:vertical}[dir=ltr]{text-align:left}.grid,.row{display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}.row{border:1px solid var(--line);padding:.75rem;border-radius:.65rem;margin:.5rem 0}.bar,.photos{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.7rem 0}p{overflow-wrap:anywhere}.status{color:var(--muted);margin:.4rem 0;white-space:pre-line}.error{color:var(--warn)}.status:empty{display:none}.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:.94rem;margin-bottom:.75rem}th,td{text-align:right;border-bottom:1px solid var(--line);padding:.45rem;min-width:5rem;overflow-wrap:anywhere}th{background:#e7f1ee}figure{margin:0;width:min(11rem,45%);overflow-wrap:anywhere}img{width:100%;height:8rem;object-fit:contain;background:#e7f1ee;border-radius:.5rem}figcaption{font-size:.875rem}.steps{display:flex;gap:.35rem;overflow:auto;padding-bottom:.5rem;margin-bottom:.8rem}.steps button{white-space:nowrap}progress{width:100%;accent-color:var(--accent)}a{color:var(--accent)}:focus-visible{outline:3px solid #b86f15;outline-offset:2px}.wrap{white-space:pre-wrap}[hidden]{display:none!important}@media print{body{background:#fff}header{background:#fff;color:#000;padding:0;border-bottom:1px solid}header p{color:#000}main{max-width:none;padding:0}section{border:0;padding:0}button,.no-print{display:none!important}tr,figure{break-inside:avoid}th{background:#eee}}
 
+.entry-suggestions{display:grid;gap:.3rem;padding:.5rem;border:1px solid var(--line);border-radius:.5rem;background:#f0f6f4;max-height:14rem;overflow:auto}.entry-suggestions button{text-align:right;font-size:.9em;white-space:pre-wrap;overflow-wrap:anywhere}.entry-suggestions small{color:var(--muted)}
+
 body>header{padding-inline:clamp(1rem,3vw,3rem)}main.office{max-width:100rem;padding-inline:clamp(1rem,3vw,3rem)}
 .desk{display:grid;grid-template-columns:minmax(16rem,20rem) minmax(0,1fr);gap:1.2rem;align-items:start}
 .desk aside{position:sticky;top:1rem}.desk aside label+label{margin-top:.7rem}.date-list{display:grid;gap:.45rem;max-height:24rem;overflow:auto}.date-list button{text-align:right}
@@ -24,6 +26,7 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <details><summary>ثبت و ویرایش پروژه‌ها</summary>
 <div class="bar"><button id="catalog-login" type="button" class="quiet">ورود دفتر</button><button id="catalog-logout" type="button" class="quiet" hidden>خروج دفتر</button><button id="catalog-refresh" type="button" class="quiet">به‌روزرسانی فهرست</button></div>
 <form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="ltr" required maxlength="63" pattern="[a-z0-9][a-z0-9\-]{0,62}" autocomplete="off"></label><label>نام کارگاه<input id="project-name" required maxlength="200"></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required maxlength="200"></label></div>
+<h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <h3>ریزفعالیت‌های پروژه به تفکیک رسته</h3><p class="status">برای هر رسته، هر ریزفعالیت را در یک خط بنویسید. این فهرست در موبایل همین پروژه قابل انتخاب خواهد بود.</p><div id="project-activities" class="grid"></div>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="delete-project" type="button" class="quiet">حذف پروژه‌ی فعال</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
@@ -270,6 +273,15 @@ function validateActivityCatalog(value={}){
     return list.length?[[key,list]]:[];
   }));
 }
+function validateContractors(value=[]){
+  if(!Array.isArray(value)||value.length>100)throw Error('حداکثر ۱۰۰ پیمانکار برای هر پروژه ثبت کنید.');
+  const names=new Set();
+  return value.map(row=>{
+    const name=typeof row?.name==='string'?row.name.trim():'';
+    if(!name||name.length>200||names.has(name)||!disciplineOptions.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
+    names.add(name);return {name,discipline:row.discipline};
+  });
+}
 function validateCatalog(value){
   if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
   const ids=new Set();
@@ -279,7 +291,7 @@ function validateCatalog(value){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
     ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -420,6 +432,12 @@ function syncActivityDisciplines(data){
     if(row.contractor!==companyWorkforce)row.discipline=contractorDiscipline(data,row.contractor);
   }
 }
+const officialContractors=data=>data.project.contractors??[];
+const allContractorsUsed=data=>officialContractors(data).length>0&&officialContractors(data).every(item=>data.labor.some(row=>row.contractor===item.name));
+function laborContractorOptions(data,current){
+  const used=new Set(data.labor.filter(row=>row!==current).map(row=>row.contractor));
+  return officialContractors(data).map(row=>row.name).filter(name=>name===current.contractor||!used.has(name));
+}
 const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
 const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
 function subActivityControl(data,row){
@@ -453,12 +471,17 @@ const mobileReportStages=[
 function editor(container,data,photos,options={},onChange=()=>{}){
   const {step=-1,mobile=false,projectList=[]}=options;
   if(mobile){
+    for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===row.contractor);if(official)row.discipline=official.discipline;}
     for(const row of [...data.labor,...data.activities])row.discipline=currentDiscipline(row.discipline);
     syncActivityDisciplines(data);syncSubActivities(data);
   }
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
+    if(mobile&&key==='labor'&&officialContractors(data).length){
+      if(id==='contractor')return field(label,choose(id,row[id],laborContractorOptions(data,row)));
+      if(id==='discipline')return field(label,choose(id,row[id],type).replace('<select ','<select disabled '));
+    }
     if(mobile&&key==='activities'&&id==='contractor')return field(label,choose(id,row[id],contractors));
     if(mobile&&key==='activities'&&id==='discipline'){
       const control=choose(id,row[id],type);
@@ -501,7 +524,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     const g=mobile?mobileGroup(key):groups[key];
     const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
     const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار از مرحلهٔ نیروی انسانی پر می‌شود. برای «نیروی شرکتی» رسته را انتخاب کنید.</p>':'';
-    return '<div><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(g.addLabel??'افزودن ردیف')+'</button></div>';
+    return '<div><h2>'+g.title+'</h2>'+help+rows+'<button type="button" class="quiet" data-add="'+key+'"'+(mobile&&key==='labor'&&allContractorsUsed(data)?' disabled':'')+'>'+(g.addLabel??'افزودن ردیف')+'</button></div>';
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
   groupStages.forEach((stage,i)=>sections.push('<section data-step="'+(i+1)+'">'+stage.map(groupForm).join('<hr>')+'</section>'));
@@ -554,6 +577,15 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='closedReason'&&data.status!=='تعطیل')return;
     target[id]=e.target.value;
+    if(mobile&&row?.dataset.group==='labor'&&id==='contractor'&&officialContractors(data).length){
+      target.discipline=officialContractors(data).find(item=>item.name===target.contractor)?.discipline??'';
+      row.querySelector('[data-field="discipline"]').value=target.discipline;
+      for(const element of container.querySelectorAll('[data-group="labor"]')){
+        const current=data.labor[element.dataset.index],control=element.querySelector('[data-field="contractor"]');
+        control.innerHTML=choose('contractor',current.contractor,laborContractorOptions(data,current)).replace(/^<select[^>]*>/,'').replace(/<\/select>$/,'');
+      }
+      container.querySelector('[data-add="labor"]').disabled=allContractorsUsed(data);
+    }
     if(mobile&&id==='date'&&!row)container.querySelector('[data-weekday]').value=weekday(data.date);
     if(mobile&&row?.dataset.group==='activities'&&id==='contractor'){
       target.discipline=target.contractor===companyWorkforce?'':contractorDiscipline(data,target.contractor);
@@ -630,6 +662,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     onChange(); editor(container,data,photos,options,onChange);
     if(skipped.length) alert('این عکس‌ها اضافه نشدند: '+skipped.join('، '));
   };
+  if(mobile)attachEntryHistory(container,data);
 }
 function table(headers,rows){
   return rows.length?'<div class="table"><table><thead><tr>'+headers.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+esc(fmt(x))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="status">ردیفی ثبت نشده است.</p>';
@@ -1158,6 +1191,12 @@ function show(){
 by('dates').onchange=()=>{active=by('dates').value;show();};
 let editingProjectId,editingExpected=null,loginResolve,loginReject,officeSession;
 by('project-activities').innerHTML=disciplineOptions.map(name=>'<label>'+esc(name)+'<textarea data-project-activities="'+esc(name)+'" rows="4"></textarea></label>').join('');
+function addProjectContractor(row={}){
+ const element=document.createElement('div');element.className='row';
+ element.innerHTML='<label>نام پیمانکار<input data-contractor-name maxlength="200" required value="'+esc(row.name??'')+'"></label><label>رسته<select data-contractor-discipline required><option value="">انتخاب کنید</option>'+disciplineOptions.map(name=>'<option'+(name===row.discipline?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><div><button type="button" class="quiet">حذف ردیف پیمانکار</button></div>';
+ element.querySelector('button').onclick=()=>element.remove();by('project-contractors').append(element);
+}
+by('add-project-contractor').onclick=()=>addProjectContractor();
 try{officeSession=JSON.parse(sessionStorage.getItem('workshop-office-session'));}catch{}
 function updateLogin(){
  const ready=!!officeSession?.token&&officeSession.expires>Date.now();
@@ -1171,6 +1210,7 @@ function fillProjectForm(id){
  editingExpected=centralProjects.has(id)?{...centralProjects.get(id)}:null;
  by('project-id').value=project?.id??'';by('project-name').value=project?.name??'';by('project-manager').value=project?.manager??'';
  by('project-id').readOnly=!!editingExpected;
+ by('project-contractors').replaceChildren();for(const row of project?.contractors??[])addProjectContractor(row);
  for(const field of by('project-activities').querySelectorAll('textarea'))field.value=(project?.activityCatalog?.[field.dataset.projectActivities]??[]).join('\n');
 }
 async function refreshCentralProjects(){
@@ -1212,7 +1252,7 @@ by('catalog-logout').onclick=async()=>{
  status('از بخش ویرایش پروژه‌ها خارج شدید.');
 };
 by('catalog-refresh').onclick=()=>action(refreshCentralProjects);
-by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();by('project-id').readOnly=false;by('project-id').focus();};
+by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('project-id').focus();};
 async function saveCentralProject(project,remove=false){
  await requestOfficeLogin();
  const response=await fetch(projectService+'/projects',{method:remove?'DELETE':'PUT',
@@ -1234,7 +1274,8 @@ by('project-form').onsubmit=e=>{
  e.preventDefault();
  action(async()=>{
   const activityCatalog=validateActivityCatalog(Object.fromEntries([...by('project-activities').querySelectorAll('textarea')].map(field=>[field.dataset.projectActivities,field.value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean)])));
-  const project={id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),activityCatalog};
+  const contractors=validateContractors([...by('project-contractors').children].map(row=>({name:row.querySelector('[data-contractor-name]').value,discipline:row.querySelector('[data-contractor-discipline]').value})));
+  const project={id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),activityCatalog,contractors};
   validateCatalog([project]);await saveCentralProject(project);
  });
 };
