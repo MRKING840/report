@@ -58,6 +58,10 @@ function day(s) {
   throw Error('تاریخ شمسی نامعتبر است.');
 }
 const today = () => jalali(Date.UTC(...[new Date().getFullYear(),new Date().getMonth(),new Date().getDate()]));
+function weekday(date){
+  try{return ['یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه','شنبه'][new Date(day(date).index*86400000).getUTCDay()];}
+  catch{return '';}
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const filename = s => String(s).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'-');
 const clone = x => structuredClone(x);
@@ -477,6 +481,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     '</div>':'';
   sections.push('<section data-step="0">'+projectFields+'<h2 class="day-heading">مشخصات روز</h2><div class="grid">'+
     field('تاریخ شمسی',textInput('date',data.date,'date'))+
+    (mobile?field('روز هفته','<input readonly data-weekday value="'+esc(weekday(data.date))+'">'):'')+
     field('وضعیت روز',choose('status',data.status,['کاری','تعطیل'],false))+
     field('علت تعطیلی',textInput('closedReason',data.status==='تعطیل'?data.closedReason:'',undefined,data.status!=='تعطیل'))+'</div>'+weatherFields+'</section>');
   function groupForm(key){
@@ -537,6 +542,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     }
     if(id==='closedReason'&&data.status!=='تعطیل')return;
     target[id]=e.target.value;
+    if(mobile&&id==='date'&&!row)container.querySelector('[data-weekday]').value=weekday(data.date);
     if(mobile&&row?.dataset.group==='activities'&&id==='contractor'){
       target.discipline=target.contractor===companyWorkforce?'':contractorDiscipline(data,target.contractor);
       const discipline=row.querySelector('[data-field="discipline"]');
