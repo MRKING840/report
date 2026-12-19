@@ -11,10 +11,12 @@
 .mobile>header h1{font-size:clamp(1.25rem,4.5vw,1.8rem);margin:.15rem 0}
 .personnel-team{margin:.35rem 0;border:1px solid var(--line);border-radius:.5rem;padding:.2rem .55rem}
 .personnel-team summary{cursor:pointer;font-weight:bold}
-.personnel-entry{display:grid;grid-template-columns:minmax(0,1fr) 4rem;align-items:center;gap:.4rem;border-top:1px solid var(--line)}
+.personnel-entry{display:grid;grid-template-columns:minmax(0,1fr) 3.5rem 4rem;align-items:center;gap:.4rem;border-top:1px solid var(--line)}
 .personnel-entry label{display:flex;align-items:center;gap:.4rem;min-height:36px}
 .personnel-entry input[type=checkbox]{width:1.2rem;min-height:0;height:1.2rem;margin:0;accent-color:var(--accent)}
 .personnel-entry input[data-personnel-count]{min-height:32px;padding:.1rem .3rem;text-align:center}
+.personnel-entry select{min-height:32px;padding:.1rem .2rem;font-size:.85rem}
+.temperature-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem;align-items:end}.temperature-field button{direction:ltr;min-height:44px}
 .mobile input:disabled{background:var(--bg)}
 .export-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.75rem 0}
 .export-actions button{width:100%;min-height:44px;font-size:.88rem;padding:.5rem .3rem;line-height:1.5}
@@ -26,6 +28,7 @@
 <p id="loading">در حال باز کردن فرم…</p>
 <div id="app" hidden>
   <div class="bar" id="resume-panel" hidden><button id="resume" class="quiet" type="button">ادامهٔ پیش‌نویس قبلی</button></div>
+  <div class="bar"><button id="last-report" class="quiet" type="button" disabled>تکمیل از آخرین گزارش</button><span id="last-report-status" class="status">ابتدا پروژه را انتخاب کنید.</span></div>
   <div id="step-name"></div><progress id="progress" max="7" value="1" aria-label="پیشرفت تکمیل فرم"></progress>
   <div id="edit"></div>
   <section id="preview" hidden>
@@ -146,8 +149,10 @@ function jsonEntry(map,name){
 const disciplineOptions=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
 const legacyDisciplines=['ابنیه و محوطه','مکانیکال','الکتریکال'];
 const disciplineField=['discipline','رسته',disciplineOptions];
+const shiftOptions=['روز','شب'];
+const shiftField=['shift','نوبت کاری',shiftOptions];
 const groups = {
-  labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],disciplineField,['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
+  labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],disciplineField,shiftField,['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
   activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['subActivity','ریزفعالیت'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
   materials:{title:'مصالح',fields:[['name','نام مصالح'],['quantity','مقدار','num'],['unit','واحد'],['event','نوع رویداد',['ورود','خروج','مورد انتظار']],['delivery','تاریخ یا توضیح تحویل']]},
   stops:{title:'توقف کار',fields:[['reason','علت توقف'],['start','ساعت شروع','time'],['end','ساعت پایان','time'],['description','توضیح']]},
@@ -452,6 +457,9 @@ function textInput(id,value,type,disabled=false){
 }
 const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
 const field=(label,control)=>'<label>'+label+control+'</label>';
+function temperatureField(id,label,value){
+  return '<div class="temperature-field">'+field(label,textInput(id,value,'temperature'))+'<button type="button" class="quiet" data-temperature-sign="'+id+'" aria-label="تغییر علامت '+label+'">− / +</button></div>';
+}
 function dictated(id,label,value){
   return '<div data-dictated>'+field(label,'<textarea lang="fa" dir="rtl" data-field="'+id+'">'+esc(value)+'</textarea>')+
     '<div class="bar"><button type="button" class="quiet" data-polish>مرتب‌سازی متن</button><button type="button" class="quiet" data-undo-polish disabled>برگرداندن متن قبلی</button></div><p class="status" data-polish-status role="status"></p>'+
@@ -468,14 +476,14 @@ const personnelTeams=[
 const personnelRoles=personnelTeams.flatMap(team=>team.roles);
 const mobileReportGroups={
   personnel:{title:'نیروهای شرکتی',fields:[
-    ['role','سمت',personnelRoles],['count','تعداد نفرات','int']
+    ['role','سمت',personnelRoles],['count','تعداد نفرات','int'],shiftField
   ]},
   visitors:{title:'بازدیدکنندگان',addLabel:'افزودن بازدیدکننده',fields:[
     ['name','نام و نام خانوادگی بازدیدکننده'],['role','سمت']
   ]},
   equipment:{title:'ماشین‌آلات ساختمانی',addLabel:'افزودن ماشین‌آلات',fields:[
     ['name','نوع ماشین‌آلات'],['ownership','نوع مالکیت',['پیمانکار','شرکتی']],['count','تعداد دستگاه','int'],
-    ['operation','وضعیت کارکرد',['فعال','غیرفعال']],['description','توضیحات']
+    ['operation','وضعیت کارکرد',['فعال','غیرفعال']],shiftField,['description','توضیحات']
   ]}
 };
 const hiddenMobileFields={labor:['hours','personHours'],activities:['precision','remaining']};
@@ -530,7 +538,8 @@ function personnelChecklist(rows){
       const selected=rows.find(row=>row.role===role);
       return '<div class="personnel-entry" data-personnel-entry>'+
         '<label><input type="checkbox" data-personnel-role="'+esc(role)+'"'+(selected?' checked':'')+'> '+esc(role)+'</label>'+
-        '<input aria-label="تعداد '+esc(role)+'" data-personnel-count data-numeric="int" inputmode="numeric" dir="ltr" value="'+esc(selected?.count??'')+'"'+(selected?'':' hidden disabled')+'></div>';
+        '<input aria-label="تعداد '+esc(role)+'" data-personnel-count data-numeric="int" inputmode="numeric" dir="ltr" value="'+esc(selected?.count??'')+'"'+(selected?'':' hidden disabled')+'>'+
+        '<select aria-label="نوبت کاری '+esc(role)+'" data-personnel-shift'+(selected?'':' hidden disabled')+'>'+shiftOptions.map(shift=>'<option'+(shift===(selected?.shift||'روز')?' selected':'')+'>'+shift+'</option>').join('')+'</select></div>';
     }).join('')+'</details>').join('');
 }
 const mobileReportStages=[
@@ -554,6 +563,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
+    if(id==='shift')return field(label,choose(id,row[id]||'روز',shiftOptions,false));
     if(mobile&&key==='labor'&&officialContractors(data).length){
       if(id==='contractor')return field(label,choose(id,row[id],laborContractorOptions(data,row)));
       if(id==='discipline')return field(label,choose(id,row[id],type).replace('<select ','<select disabled '));
@@ -587,8 +597,8 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   const weatherFields=mobile?
     '<h2 class="day-heading">وضعیت جوی</h2><div class="grid">'+
     field('وضعیت جوی',choose('weather',data.formFields.weather,weatherOptions))+
-    field('کمترین دما (°C)',textInput('minTemperature',data.formFields.minTemperature,'temperature'))+
-    field('بیشترین دما (°C)',textInput('maxTemperature',data.formFields.maxTemperature,'temperature'))+
+    temperatureField('minTemperature','کمترین دما (°C)',data.formFields.minTemperature)+
+    temperatureField('maxTemperature','بیشترین دما (°C)',data.formFields.maxTemperature)+
     '</div>':'';
   sections.push('<section data-step="0">'+projectFields+'<h2 class="day-heading">مشخصات روز</h2><div class="grid">'+
     field('تاریخ شمسی',textInput('date',data.date,'date'))+
@@ -622,18 +632,22 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(personnelEntry){
       const checkbox=personnelEntry.querySelector('[data-personnel-role]');
       const count=personnelEntry.querySelector('[data-personnel-count]');
+      const shift=personnelEntry.querySelector('[data-personnel-shift]');
       const rows=data.formFields.personnel, role=checkbox.dataset.personnelRole;
       const existing=rows.find(row=>row.role===role);
       if(e.target===checkbox){
         count.hidden=count.disabled=!checkbox.checked;
+        shift.hidden=shift.disabled=!checkbox.checked;
         if(checkbox.checked&&!existing){
           count.value='1';
-          rows.push({role,count:count.value});
+          shift.value='روز';rows.push({role,count:count.value,shift:'روز'});
         }
         if(!checkbox.checked&&existing){
           rows.splice(rows.indexOf(existing),1);
           count.value='';
         }
+      }else if(existing&&e.target===shift){
+        existing.shift=shift.value;
       }else if(existing){
         if(!validNumericInput('int',count.value)){count.value=existing.count;return;}
         existing.count=count.value;
@@ -691,6 +705,12 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   container.onclick=e=>{
     const b=e.target.closest('button');
     if(!b) return;
+    if(b.hasAttribute('data-temperature-sign')){
+      const input=container.querySelector('[data-field="'+b.dataset.temperatureSign+'"]');
+      const value=latin(input.value).replace('−','-');
+      input.value=value.startsWith('-')?value.slice(1):'-'+value.replace(/^\+/,'');
+      input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();return;
+    }
     if(b.matches('[data-polish],[data-undo-polish],[data-dictate],[data-stop-dictate],[data-keyboard]')){
       const block=b.closest('[data-dictated]'),input=block.querySelector('textarea'),message=block.querySelector('[data-polish-status]');
       if(b.hasAttribute('data-polish')){stopActiveDictation();polishField(input,message);}
@@ -726,7 +746,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       const selected=projectList.find(item=>item.id===e.target.value);
       data.project=selected?{...selected}:emptyProject();
       for(const field of container.querySelectorAll('[data-project-profile]'))field.value=data.project[field.dataset.projectProfile];
-      onChange();
+      onChange(true,false);
       return;
     }
     if(!e.target.hasAttribute('data-photo')) return;
@@ -765,7 +785,7 @@ function readEntryHistory(){
   return rows;
 }
 function entryHistoryField(element,data){
-  if(!element?.matches?.('input,textarea')||element.disabled||element.readOnly||['file','password','checkbox','radio','button'].includes(element.type))return '';
+  if(!element?.matches?.('input,textarea')||element.disabled||element.readOnly||['file','password','checkbox','radio','button','time','date','datetime-local'].includes(element.type)||element.dataset.numeric==='date')return '';
   const row=element.closest('[data-group]'),personnel=element.closest('[data-personnel-entry]');
   const field=element.dataset.field??(personnel?'count:'+personnel.querySelector('[data-personnel-role]').dataset.personnelRole:'');
   return field?JSON.stringify([data.project.id,row?.dataset.group??'day',field]):'';
@@ -784,7 +804,7 @@ function entrySuggestions(element,data){
 function attachEntryHistory(container,data){
   container.entryHistoryData=data;
   if(container.entryHistoryAttached)return;container.entryHistoryAttached=true;
-  const panel=document.createElement('div');panel.className='entry-suggestions';panel.hidden=true;panel.setAttribute('role','group');panel.setAttribute('aria-label','پیشنهادهای ۲۴ ساعت اخیر');
+  const panel=document.createElement('div');panel.className='entry-suggestions';panel.hidden=true;panel.setAttribute('role','group');panel.setAttribute('aria-label','پیشنهادهای قبلی');
   let active;
   const hide=()=>{panel.hidden=true;panel.remove();};
   const show=element=>{
@@ -792,7 +812,6 @@ function attachEntryHistory(container,data){
     if(!entryHistoryField(element,container.entryHistoryData)){hide();return;}
     const suggestions=entrySuggestions(element,container.entryHistoryData);if(!suggestions.length){hide();return;}
     active=element;panel.replaceChildren();
-    const title=document.createElement('small');title.textContent='پیشنهادهای ۲۴ ساعت اخیر';panel.append(title);
     for(const row of suggestions){const button=document.createElement('button');button.type='button';button.className='quiet';button.textContent=row.value;
       button.onpointerdown=e=>e.preventDefault();button.onclick=()=>{active.value=row.value;active.dispatchEvent(new Event('input',{bubbles:true}));active.dispatchEvent(new Event('change',{bubbles:true}));rememberEntry(active,container.entryHistoryData);hide();active.focus();};panel.append(button);}
     element.insertAdjacentElement('afterend',panel);panel.hidden=false;
@@ -827,8 +846,9 @@ function managerTables(r){
   for(const row of r.labor){
     const name=row.contractor||'نام ثبت نشده';
     const discipline=row.discipline??'';
-    const key=JSON.stringify([name,discipline]);
-    const total=contractors.get(key)??{name,discipline,workers:null,supervisors:null,personHours:null,hours:new Set()};
+    const shift=row.shift||'';
+    const key=JSON.stringify([name,discipline,shift]);
+    const total=contractors.get(key)??{name,discipline,shift,workers:null,supervisors:null,personHours:null,hours:new Set()};
     for(const field of ['workers','supervisors','personHours'])if(row[field]!=null)total[field]=(total[field]??0)+row[field];
     if(row.hours!=null)total.hours.add(row.hours);
     contractors.set(key,total);
@@ -844,12 +864,13 @@ function managerTables(r){
     }
   }
   const legacyHours=r.labor.some(row=>row.hours!=null||row.personHours!=null);
+  const hasShift=r.labor.some(row=>row.shift);
   const totals=[...(hasDiscipline?['']:[]),...['workers','supervisors'].map(field=>
-    laborRows.reduce((sum,row)=>row[field]==null?sum:(sum??0)+row[field],null)),...(legacyHours?['','']:[])];
+    laborRows.reduce((sum,row)=>row[field]==null?sum:(sum??0)+row[field],null)),...(legacyHours?['','']:[]),...(hasShift?['']:[])];
   const teams=structure('پیمانکاران و نیروی انسانی',
-    ['پیمانکار',...(hasDiscipline?['رسته']:[]),'کارگر','سرپرست',...(legacyHours?['ساعت هر نفر','نفرساعت ثبت‌شده']:[])],
+    ['پیمانکار',...(hasDiscipline?['رسته']:[]),'کارگر','سرپرست',...(legacyHours?['ساعت هر نفر','نفرساعت ثبت‌شده']:[]),...(hasShift?['نوبت کاری']:[])],
     laborRows.map(n=>[n.name,...(hasDiscipline?[n.discipline]:[]),n.workers,n.supervisors,
-      ...(legacyHours?[n.hours?.size===1?[...n.hours][0]:[...(n.hours??[])].join('، '),n.personHours]:[])]),totals);
+      ...(legacyHours?[n.hours?.size===1?[...n.hours][0]:[...(n.hours??[])].join('، '),n.personHours]:[]),...(hasShift?[n.shift]:[])]),totals);
   const quantities=r.activities.filter(row=>row.quantity!=null);
   const allApproximate=quantities.length>0&&quantities.every(row=>row.precision==='تقریبی');
   const mixedPrecision=!allApproximate&&quantities.some(row=>row.precision==='تقریبی');
@@ -863,12 +884,12 @@ function managerTables(r){
       ...(mixedPrecision?[['دقت مقدار','precision']]:[])],r.activities),
     labor:teams,
     materials:mapped('ورود، خروج و انتظار مصالح',[['محصول','name'],['وزن / مقدار','quantity'],['واحد اندازه‌گیری','unit'],['نوع','event'],...optional(r.materials,'delivery','توضیحات')],r.materials),
-    personnel:mapped('نیروهای شرکتی',[['سمت','role'],['تعداد نفرات','count'],...optional(fields.personnel,'firstName','نام'),
+    personnel:mapped('نیروهای شرکتی',[['سمت','role'],['تعداد نفرات','count'],...optional(fields.personnel,'shift','نوبت کاری'),...optional(fields.personnel,'firstName','نام'),
       ...optional(fields.personnel,'lastName','نام خانوادگی'),...optional(fields.personnel,'description','واحد یا توضیح سمت')],fields.personnel),
     visitors:mapped('بازدیدکنندگان',[['نام و نام خانوادگی','name'],['سمت','role'],...optional(fields.visitors,'comments','نکات بازدید'),
       ...optional(fields.visitors,'findings','ایرادهای مطرح‌شده')],fields.visitors),
     equipment:mapped('ماشین‌آلات ساختمانی',[['نوع ماشین‌آلات','name'],['نوع مالکیت','ownership'],['تعداد دستگاه','count'],
-      ['وضعیت کارکرد','operation'],...optional(fields.equipment,'presence','حضور در پروژه'),...optional(fields.equipment,'description','توضیحات')],fields.equipment)
+      ['وضعیت کارکرد','operation'],...optional(fields.equipment,'shift','نوبت کاری'),...optional(fields.equipment,'presence','حضور در پروژه'),...optional(fields.equipment,'description','توضیحات')],fields.equipment)
   };
 }
 function managerOverview(r){
@@ -1075,7 +1096,32 @@ const emptyProject=()=>({id:'',name:'',manager:''});
 const blank=()=>({version:1,project:emptyProject(),date:today(),status:'کاری',closedReason:'',labor:[],activities:[],materials:[],stops:[],issues:[],
   formFields:{weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
 let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile, reviewFile, savedDraft, projectList=[];
+let localReportHistory={reports:{},drafts:{}};
+const reportHistoryKey='mobile-report-history:v1';
 const by=id=>document.getElementById(id);
+function reusableReport(){
+  const id=draft.project.id;
+  return localReportHistory.reports[id]??localReportHistory.drafts[id];
+}
+function showLastReport(){
+  const source=reusableReport();
+  by('last-report').disabled=!source?.draft;
+  by('last-report-status').textContent=!draft.project.id?'ابتدا پروژه را انتخاب کنید.':source?.draft?
+    'اطلاعات قبلی همین پروژه روی این گوشی آماده است.':'هنوز اطلاعات قبلی این پروژه روی این گوشی ذخیره نشده است.';
+}
+function persistReportHistory(){
+  if(!db)return;
+  const snapshot=clone(localReportHistory);
+  saveQueue=saveQueue.then(()=>dbAction(db,reportHistoryKey,snapshot)).catch(()=>{by('last-report-status').textContent='ذخیرهٔ آخرین گزارش انجام نشد؛ فضای مرورگر را بررسی کنید.';});
+}
+function rememberReport(kind='drafts'){
+  if(!draft.project.id)return;
+  const hasContent=[...draft.labor,...draft.activities,...draft.materials,...draft.stops,...draft.issues,
+    ...draft.formFields.personnel,...draft.formFields.visitors,...draft.formFields.equipment].length||draft.formFields.weather;
+  if(!hasContent)return;
+  localReportHistory[kind][draft.project.id]={draft:clone(draft)};
+  persistReportHistory();showLastReport();
+}
 const labels=mobileReportStages.map(stage=>stage.title);
 function selectedProject(){
   const project=projectList.find(item=>item.id===draft.project.id);
@@ -1115,7 +1161,7 @@ function reportRows(key){
   return rows.map((raw,index)=>{
     const position=title+'، '+(key==='personnel'?raw.role:'ردیف '+(index+1));
     const row=Object.fromEntries(fields.map(([id,label,type])=>{
-      let value=String(raw[id]??'').trim();
+      let value=String(raw[id]??(id==='shift'?'روز':'')).trim();
       if(id==='unit'&&hasMeasurementUnit(key)&&measurementQuantity(raw.quantity)===0)return [id,''];
       if(id==='unit'&&hasMeasurementUnit(key)&&!measurementUnits.includes(value))throw Error(position+' · واحد اندازه‌گیری را از فهرست انتخاب کنید.');
       const subOptions=key==='activities'&&id==='subActivity'?activitySubOptions({project:selectedProject()},raw):null;
@@ -1166,8 +1212,9 @@ function showProject(){
   by('project-manager-name').hidden=!manager;
   document.title=(name?name+' | ':'')+'گزارش روزانه سرپرست کارگاه';
 }
-function changed(keep=true){
+function changed(keep=true,remember=true){
   showProject();
+  showLastReport();
   savedDraft=undefined;
   by('resume-panel').hidden=true;
   cachedFile=reviewFile=undefined;
@@ -1179,9 +1226,12 @@ function changed(keep=true){
   saveQueue=saveQueue.then(()=>dbAction(db,formId,snapshot)).then(()=>{
     if(n===revision) by('save').textContent=keep?'پیش‌نویس و عکس‌ها روی این دستگاه ذخیره شدند.':'گزارش تازه آمادهٔ تکمیل است.';
   }).catch(()=>{if(n===revision) by('save').textContent='ذخیره انجام نشد. فضای مرورگر را بررسی کنید و ZIP را دانلود کنید.';});
+  if(keep&&remember)rememberReport();
+  showLastReport();
 }
 function render(){
   showProject();
+  showLastReport();
   const preview=step===labels.length-1;
   by('step-name').textContent=labels[step]+' · '+(step+1).toLocaleString('fa-IR')+' از '+labels.length.toLocaleString('fa-IR');
   by('progress').max=labels.length;
@@ -1192,6 +1242,7 @@ function render(){
   if(preview){
     try{
       const data=reportData();
+      rememberReport('reports');
       by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · سرپرست کارگاه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+mobileDetails(data.formFields)+detail(data,{reportGroups:previewGroups})+'<div class="photos">'+photoHtml(photos)+'</div>';
       prepareZip(data);
       prepareReview(data);
@@ -1317,10 +1368,26 @@ by('resume').onclick=()=>{
   if(previousPersonnel.length!==draft.formFields.personnel.length)by('save').textContent+=' فهرست نیروهای شرکتی را دوباره بررسی کنید.';
   render();
 };
+by('last-report').onclick=()=>{
+  const source=reusableReport(),project=projectList.find(item=>item.id===draft.project.id);
+  if(!source?.draft||!project)return;
+  if(!confirm('اطلاعات فرم با آخرین گزارش همین پروژه روی این گوشی تکمیل شود؟ تاریخ برای امروز تنظیم می‌شود؛ عکس‌های قبلی کپی نمی‌شوند.'))return;
+  stopActiveDictation();
+  const fresh=blank(),old=clone(source.draft);
+  draft={...fresh,...old,project:{...project},date:today(),formFields:{...fresh.formFields,...old.formFields}};
+  draft.formFields.personnel=draft.formFields.personnel.filter(row=>personnelRoles.includes(row.role));
+  photos=[];step=0;changed();render();
+  by('message').textContent='اطلاعات قبلی برای امروز کپی شد. همهٔ بخش‌ها، نوبت کاری و وضعیت جوی را بازبینی و در صورت نیاز ویرایش کنید. عکس‌های امروز را جداگانه اضافه کنید.';
+};
 (async()=>{
   try{
     db=await database('mobile');
     savedDraft=await dbAction(db,formId);
+    const history=await dbAction(db,reportHistoryKey);
+    if(history&&typeof history==='object'&&history.reports&&history.drafts)localReportHistory=history;
+    if(savedDraft?.draft?.project?.id&&!localReportHistory.drafts[savedDraft.draft.project.id]){
+      localReportHistory.drafts[savedDraft.draft.project.id]={draft:clone(savedDraft.draft)};
+    }
     by('resume-panel').hidden=!savedDraft?.draft;
     by('save').textContent='پیش‌نویس روی این دستگاه ذخیره می‌شود.';
   }catch{db=undefined;by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج ZIP را دانلود کنید.';}
