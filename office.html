@@ -1106,10 +1106,12 @@ const dailyTemplateBase64 = "UEsDBBQAAAAIAFdMlF341ThVagEAACgFAAATAAAAW0NvbnRlbnR
 // Fill the reviewed company form locally. The embedded template retains its logo and print setup.
 let dailyTemplateParts;
 const dailyNumber=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
-const companyContractCaption=project=>project.employer??'';
+const companyContractCaption=project=>'کارفرما: '+String(project.employer??'').replace(/^کارفرما\s*[:：]\s*/,'');
 function dailyCenteredStyles(files){
   const styles=dec.decode(files.get('xl/styles.xml')),block=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles);
   const originals=block[1].match(/<xf\b[^>]*\/>|<xf\b[^>]*>[\s\S]*?<\/xf>/g),added=[],mapped=new Map();
+  const fontBlock=/<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(styles),fonts=fontBlock[1].match(/<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>/g);
+  const addedFonts=[],boldFonts=new Map(),boldStyles=new Map();
   return {
     id(old){
       if(mapped.has(old))return mapped.get(old);
@@ -1120,7 +1122,23 @@ function dailyCenteredStyles(files){
       xf=xf.replace(/^<xf\b([^>]*)>/,(_,attrs)=>'<xf'+attrs.replace(/\s+applyAlignment="[^"]*"/g,'')+' applyAlignment="1">');
       const id=originals.length+added.length;mapped.set(old,id);added.push(xf);return id;
     },
-    save(){files.set('xl/styles.xml',enc.encode(styles.replace(block[0],block[0].replace(/count="\d+"/,'count="'+(originals.length+added.length)+'"').replace('</cellXfs>',added.join('')+'</cellXfs>'))));}
+    boldId(old){
+      if(boldStyles.has(old))return boldStyles.get(old);
+      let xf=originals[old]??added[old-originals.length];if(!xf)throw Error('قالب خانهٔ گزارش نامعتبر است.');
+      const fontId=Number(/\bfontId="(\d+)"/.exec(xf)?.[1]??0),font=fonts[fontId]??addedFonts[fontId-fonts.length],b=/<b\b([^>]*)>/.exec(font);
+      if(b&&!/\bval="(?:0|false)"/.test(b[1]))return old;
+      if(!boldFonts.has(fontId)){
+        const plain=font.replace(/<b\b[^>]*\/>|<b\b[^>]*>[\s\S]*?<\/b>/g,'');
+        const bold=plain.endsWith('/>')?plain.slice(0,-2)+'><b/></font>':plain.replace('</font>','<b/></font>');
+        boldFonts.set(fontId,fonts.length+addedFonts.length);addedFonts.push(bold);
+      }
+      xf=xf.replace(/\bfontId="\d+"/,'fontId="'+boldFonts.get(fontId)+'"').replace(/\s+applyFont="[^"]*"/g,'').replace('<xf','<xf applyFont="1"');
+      const id=originals.length+added.length;boldStyles.set(old,id);added.push(xf);return id;
+    },
+    save(){
+      const nextStyles=styles.replace(block[0],()=>block[0].replace(/count="\d+"/,'count="'+(originals.length+added.length)+'"').replace('</cellXfs>',added.join('')+'</cellXfs>'));
+      files.set('xl/styles.xml',enc.encode(nextStyles.replace(fontBlock[0],()=>fontBlock[0].replace(/count="\d+"/,'count="'+(fonts.length+addedFonts.length)+'"').replace('</fonts>',addedFonts.join('')+'</fonts>'))));
+    }
   };
 }
 function dailyResourceRows(r){
@@ -1292,6 +1310,22 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   set('A35','جمع کل ماشین‌آلات'+(pageOptions.count>1?' این برگه':'')+(equipmentTotal===null?'':': '+fmt(equipmentTotal)));
   set('Q35','جمع کل نفرات'+(pageOptions.count>1?' این برگه':'')+(peopleTotal===null?'':': '+fmt(peopleTotal)));
   height(34,30);height(35,30);
+  // Match the approved sample: bold populated data only; preserve headings and blank cells.
+  const dataCells=new Set([
+    ...layout.activities.flatMap(n=>['A','B','C','E','J','L','M'].map(col=>col+n)),
+    ...layout.people.flatMap(n=>['Q','R','T','U','V','W'].map(col=>col+n)),
+    ...layout.equipment.flatMap(n=>['A','B','E','F','G','H'].map(col=>col+n)),
+    ...layout.materials.flatMap(n=>['J','K','M','N','O'].map(col=>col+n)),
+    ...layout.notes.flatMap(n=>['A','B','C'].map(col=>col+n)),
+    ...[34,35].flatMap(n=>['E','F','G','H','T','U','V','W'].map(col=>layout.address(col+n)))
+  ]);
+  xml=xml.replace(/<c\b([^>]*?)\/>|<c\b([^>]*?)>([\s\S]*?)<\/c>/g,(match,empty,attrs,body)=>{
+    if(empty!==undefined)return match;
+    const ref=/\br="([^"]+)"/.exec(attrs)?.[1];
+    if(!dataCells.has(ref)||!/<v\b[^>]*>[^<]+<\/v>|<t\b[^>]*>[\s\S]+?<\/t>/.test(body))return match;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.boldId(old);
+    return '<c'+attrs.replace(/\s+s="[^"]*"/,'')+' s="'+id+'">'+body+'</c>';
+  });
   // Fill the printable A4 portrait height at the form's width, rather than leave a blank lower half.
   const width=[...source.matchAll(/<col\b[^>]*min="(\d+)"[^>]*max="(\d+)"[^>]*width="([^"]+)"/g)].reduce((sum,m)=>sum+(+m[2]-+m[1]+1)*Math.floor(+m[3]*7+5)*.75,0);
   const targetHeight=width*841.89/(595.28-28.8);
