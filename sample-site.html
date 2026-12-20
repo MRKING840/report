@@ -279,7 +279,7 @@ function validateProjectCode(value){
   return value.trim();
 }
 function validateDisciplines(value=disciplineOptions){
-  if(!Array.isArray(value)||!value.length||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته را وارد کنید.');
+  if(!Array.isArray(value)||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته را وارد کنید.');
   const names=value.map(name=>name.trim());if(new Set(names).size!==names.length)throw Error('نام رسته‌ها نباید تکراری باشد.');return names;
 }
 const projectDisciplines=project=>project.disciplines??disciplineOptions;

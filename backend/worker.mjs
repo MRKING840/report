@@ -7,7 +7,7 @@ function equal(a,b){let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.le
 const initial=[{id:'koloni',name:'پروژه کلونی استام صنعت',manager:'مهندس دهقانی'},{id:'hezaroyekshahr-divar',name:'پروژه هزارو یک شهر - دیوار',manager:'مهندس خدادادی'}];
 const disciplines=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
 function disciplineList(value=disciplines){
- if(!Array.isArray(value)||!value.length||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته معتبر نیست.');
+ if(!Array.isArray(value)||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته معتبر نیست.');
  const names=value.map(name=>name.trim());if(new Set(names).size!==names.length)throw Error('نام رسته‌ها معتبر نیست؛ نام تکراری وارد نکنید.');return names;
 }
 function catalog(value={},allowed=disciplines){
