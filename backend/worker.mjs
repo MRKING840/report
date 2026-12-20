@@ -7,10 +7,10 @@ function equal(a,b){let d=a.length^b.length;for(let i=0;i<Math.max(a.length,b.le
 const initial=[{id:'koloni',name:'پروژه کلونی استام صنعت',manager:'مهندس دهقانی'},{id:'hezaroyekshahr-divar',name:'پروژه هزارو یک شهر - دیوار',manager:'مهندس خدادادی'}];
 const disciplines=['ابنیه','محوطه','تاسیسات مکانیکال','تاسیسات الکتریکال','فاوا'];
 function catalog(value={}){
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplines.includes(key)))throw Error('فهرست ریزفعالیت‌ها معتبر نیست.');
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplines.includes(key)))throw Error('فهرست مراحل اجرایی معتبر نیست.');
  return Object.fromEntries(disciplines.flatMap(key=>{
   const rows=value[key]??[];
-  if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('فهرست ریزفعالیت‌ها معتبر نیست؛ حداکثر ۱۰۰ عنوان برای هر رسته و ۲۰۰ نویسه برای هر عنوان.');
+  if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('فهرست مراحل اجرایی معتبر نیست؛ حداکثر ۱۰۰ عنوان برای هر رسته و ۲۰۰ نویسه برای هر عنوان.');
   const list=[...new Set(rows.map(item=>item.trim()))];return list.length?[[key,list]]:[];
  }));
 }
@@ -26,10 +26,10 @@ function contractors(value=[]){
   names.add(name);return {name,discipline:row.discipline};
  });
 }
-function config(p){return {...p.activityCatalog,...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions}),...(p.archived===undefined?{}:{_archived:p.archived})};}
+function config(p){return {...p.activityCatalog,...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions}),...(p.archived===undefined?{}:{_archived:p.archived}),...(p.employer===undefined?{}:{_employer:p.employer})};}
 async function projects(db,includeArchived=false){
  const {results}=await db.prepare("SELECT p.id,p.name,p.manager,COALESCE(a.catalog,'{}') AS catalog FROM projects p LEFT JOIN project_activities a ON a.project_id=p.id WHERE p.deleted=0 ORDER BY p.rowid").all();
- return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,_archived,...activityCatalog}=JSON.parse(value);return {...p,activityCatalog,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions}),...(_archived===undefined?{}:{archived:_archived})};}).filter(p=>includeArchived||p.archived!==true);
+ return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,_archived,_employer,...activityCatalog}=JSON.parse(value);return {...p,activityCatalog,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions}),...(_archived===undefined?{}:{archived:_archived}),...(_employer===undefined?{}:{employer:_employer})};}).filter(p=>includeArchived||p.archived!==true);
 }
 async function initialize(db){
  await db.batch([
@@ -46,10 +46,11 @@ async function initialize(db){
  ]);
 }
 function valid(p){
+ if(p?.employer!==undefined&&(typeof p.employer!=='string'||p.employer.length>200))throw Error('نام کارفرما معتبر نیست.');
  if(p?.archived!==undefined&&typeof p.archived!=='boolean')throw Error('وضعیت بایگانی پروژه معتبر نیست.');
  if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
   typeof p.name!=='string'||!p.name.trim()||p.name.length>200||typeof p.manager!=='string'||!p.manager.trim()||p.manager.length>200)throw Error('مشخصات پروژه معتبر نیست.');
- return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog),contractors:contractors(p.contractors),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)}),...(p.archived===undefined?{}:{archived:p.archived})};
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog),contractors:contractors(p.contractors),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)}),...(p.archived===undefined?{}:{archived:p.archived}),...(p.employer===undefined?{}:{employer:p.employer.trim()})};
 }
 async function body(request){
  const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');

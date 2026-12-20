@@ -33,9 +33,9 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <details><summary>ثبت و ویرایش پروژه‌ها</summary>
 <div class="bar"><button id="catalog-login" type="button" class="quiet">ورود دفتر</button><button id="catalog-logout" type="button" class="quiet" hidden>خروج دفتر</button><button id="catalog-refresh" type="button" class="quiet">به‌روزرسانی فهرست</button></div>
 <form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="ltr" required maxlength="63" pattern="[a-z0-9][a-z0-9\-]{0,62}" autocomplete="off"></label><label>نام کارگاه<input id="project-name" required maxlength="200"></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required maxlength="200"></label></div>
-<fieldset class="project-roles"><legend>نقش / نوع قرارداد شرکت در پروژه</legend><div id="project-contract-roles" class="contract-role-choices"></div><div class="project-role-add"><input id="new-contract-role" maxlength="100" placeholder="نقش دیگر" aria-label="نقش دیگر"><button id="add-contract-role" class="quiet" type="button">افزودن نقش</button></div></fieldset>
+<label>نام کارفرما<input id="project-employer" maxlength="200" placeholder="نام کارفرما برای سربرگ گزارش روزانه"></label>
 <h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
-<h3>ریزفعالیت‌های پروژه به تفکیک رسته</h3><p class="status">برای هر رسته، هر ریزفعالیت را در یک خط بنویسید. این فهرست در موبایل همین پروژه قابل انتخاب خواهد بود.</p><div id="project-activities" class="grid"></div>
+<h3>مراحل اجرایی پروژه به تفکیک رسته</h3><p class="status">برای هر رسته، هر مرحله اجرایی را در یک خط بنویسید. این فهرست در موبایل همین پروژه قابل انتخاب خواهد بود.</p><div id="project-activities" class="grid"></div>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه پایان یافته است — انتقال به بایگانی</label><p class="status">با ذخیره‌ی این وضعیت، مشخصات، پیمانکاران و گزارش‌های پروژه باقی می‌مانند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="delete-project" type="button" class="quiet">انتقال پروژه به بایگانی</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
@@ -171,7 +171,7 @@ const shiftOptions=['روز','شب'];
 const shiftField=['shift','نوبت کاری',shiftOptions];
 const groups = {
   labor:{title:'نیروی انسانی', fields:[['contractor','پیمانکار'],disciplineField,shiftField,['workers','تعداد کارگر','int'],['supervisors','تعداد سرپرست','int'],['hours','ساعت کار هر نفر در گروه','num'],['personHours','نفرساعت ثبت‌شده','num']]},
-  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['subActivity','ریزفعالیت'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
+  activities:{title:'فعالیت‌ها',fields:[['contractor','پیمانکار'],disciplineField,['subActivity','مرحله اجرایی'],['description','شرح فعالیت'],['place','محل'],['quantity','مقدار','num'],['unit','واحد'],['precision','دقت مقدار',['دقیق','تقریبی']],['remaining','ماندهٔ کل پایان روز','num']]},
   materials:{title:'مصالح',fields:[['name','نام مصالح'],['quantity','مقدار','num'],['unit','واحد'],['event','نوع رویداد',['ورود','خروج','مورد انتظار']],['delivery','تاریخ یا توضیح تحویل']]},
   stops:{title:'توقف کار',fields:[['reason','علت توقف'],['start','ساعت شروع','time'],['end','ساعت پایان','time'],['description','توضیح']]},
   issues:{title:'موانع و درخواست‌ها',fields:[['section','بخش',['نیروی انسانی','فعالیت‌ها','مصالح','تجهیزات','ایمنی','سایر']],['kind','نوع',['مانع','درخواست']],['description','شرح'],['followUp','اقدام یا پیگیری موردنیاز']]}
@@ -191,6 +191,7 @@ function report(raw){
   if(raw.project.contractors!==undefined)clean.project.contractors=validateContractors(raw.project.contractors);
   if(raw.project.contractRoles!==undefined)clean.project.contractRoles=validateContractRoles(raw.project.contractRoles);
   if(raw.project.contractRoleOptions!==undefined)clean.project.contractRoleOptions=validateContractRoles(raw.project.contractRoleOptions);
+  if(raw.project.employer!==undefined)clean.project.employer=validateEmployer(raw.project.employer);
   if(raw.formFields && typeof raw.formFields==='object') clean.formFields=clone(raw.formFields);
   for(const [key,g] of Object.entries(groups)){
     if(key==='issues' && raw[key]===undefined){clean[key]=[];continue;}
@@ -279,11 +280,15 @@ function photoHtml(photos,editable=false){
   }).join('');
 }
 
+function validateEmployer(value){
+  if(typeof value!=='string'||value.length>200)throw Error('نام کارفرما معتبر نیست؛ حداکثر ۲۰۰ نویسه وارد کنید.');
+  return value.trim();
+}
 function validateActivityCatalog(value={}){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplineOptions.includes(key)))throw Error('فهرست ریزفعالیت‌های پروژه معتبر نیست.');
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplineOptions.includes(key)))throw Error('فهرست مراحل اجرایی پروژه معتبر نیست.');
   return Object.fromEntries(disciplineOptions.flatMap(key=>{
     const rows=value[key]??[];
-    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ ریزفعالیت و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
+    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ مرحله اجرایی و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
     const list=[...new Set(rows.map(item=>item.trim()))];
     return list.length?[[key,list]]:[];
   }));
@@ -312,7 +317,7 @@ function validateCatalog(value){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
     ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -556,7 +561,7 @@ const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکا
 const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
 function subActivityControl(data,row){
   const options=activitySubOptions(data,row);
-  return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">ریزفعالیت در دفتر تعریف نشده است</option></select>';
+  return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">مرحله اجرایی در دفتر تعریف نشده است</option></select>';
 }
 function syncSubActivities(data){
   for(const row of data.activities){
@@ -866,7 +871,7 @@ async function archive(records){
     entries.set('records/'+i+'.zip',await makeReport(record.data,record.photos));
     record.originals.forEach((file,j)=>entries.set('originals/'+i+'/'+j+'.zip',file.blob));
   }
-  entries.set('archive.json',enc.encode(JSON.stringify({version:1,reports:records.map(x=>({approved:x.approved,originals:x.originals.map(y=>({name:y.name,received:y.received}))}))})));
+  entries.set('archive.json',enc.encode(JSON.stringify({version:1,reports:records.map(x=>({approved:x.approved,officeReportNumber:x.officeReportNumber,originals:x.originals.map(y=>({name:y.name,received:y.received}))}))})));
   return zip(entries);
 }
 async function restore(file){
@@ -887,7 +892,7 @@ async function restore(file){
       if(original.data.project.id!==current.data.project.id)throw Error('شناسهٔ پروژه در آرشیو ناسازگار است.');
       originals.push({name:String(meta.name),received:String(meta.received),blob});
     }
-    records.push({...current,approved:item.approved,originals});
+    records.push({...current,approved:item.approved,officeReportNumber:item.officeReportNumber,originals});
   }
   return records;
 }
@@ -949,7 +954,7 @@ function managerTables(r){
     request:mapped('درخواست‌ها',[['بخش','section'],['شرح درخواست','description'],['پیگیری','followUp']],(r.issues??[]).filter(row=>row.kind==='درخواست')),
     stops:mapped('توقف‌ها',[['علت','reason'],['شروع','start'],['پایان','end'],['توضیحات','description']],r.stops),
     activities:mapped('فعالیت‌ها',[['پیمانکار','contractor'],...(hasDiscipline?[['رسته','discipline']]:[]),
-      ...optional(r.activities,'subActivity','ریزفعالیت'),
+      ...optional(r.activities,'subActivity','مرحله اجرایی'),
       ['شرح فعالیت','description'],['محل اجرا','place'],[allApproximate?'مقدار (تقریبی)':'مقدار','quantity'],['واحد اندازه‌گیری','unit'],
       ...(mixedPrecision?[['دقت مقدار','precision']]:[])],r.activities),
     labor:teams,
@@ -1039,7 +1044,7 @@ function reportWorkbookSheets(reports){
   const caption=names+(ordered.length?' | '+ordered[0].date+' تا '+ordered.at(-1).date:'');
   const totals={title:'منابع',headers:['روز هفته','تاریخ','جمع نیروهای شرکت','جمع نیروهای پیمانکار','جمع ماشین آلات','وضعیت کارگاه','وضعیت آب و هوا'],rows:[]};
   const materials={title:'مصالح',headers:['روز هفته','تاریخ شمسی','محصول','وزن / مقدار','واحد اندازه‌گیری','نوع','توضیحات'],rows:[]};
-  const activities={title:'فعالیت‌ها',headers:['روز هفته','تاریخ شمسی','پیمانکار','رسته','ریزفعالیت','شرح فعالیت','محل اجرا','مقدار','واحد اندازه‌گیری'],rows:[]};
+  const activities={title:'فعالیت‌ها',headers:['روز هفته','تاریخ شمسی','پیمانکار / نیروی شرکتی','رسته','مرحله اجرایی','شرح فعالیت','محل اجرا','مقدار','واحد اندازه‌گیری'],rows:[]};
   const sum=(rows,keys)=>rows.reduce((total,row)=>total+keys.reduce((n,key)=>n+(Number.isFinite(row[key])?row[key]:0),0),0);
   for(const r of ordered){
     const weather=managerFields(r),week=weekday(r.date);
@@ -1086,7 +1091,7 @@ const dailyTemplateBase64 = "UEsDBBQAAAAIAFdMlF341ThVagEAACgFAAATAAAAW0NvbnRlbnR
 // Fill the reviewed company form locally. The embedded template retains its logo and print setup.
 let dailyTemplateParts;
 const dailyNumber=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
-const companyContractCaption=project=>(project.contractRoles?.length?project.contractRoles.join(' و ')+': ':'')+'شرکت مدیریت طرح و توسعه ایده نوآوران';
+const companyContractCaption=project=>project.employer??'';
 function dailyResourceRows(r){
   const people=new Map(),equipment=new Map(),materials=new Map();
   function add(map,key,base,count,shift){
@@ -1113,20 +1118,22 @@ function dailyResourceRows(r){
 function dailyFooter(r){
   const blocks=[];
   const add=(type,text)=>blocks.push({type,text});
-  if(r.closedReason)add('توضیحات','علت غیر فعالی: '+r.closedReason);
-  if(r.notes)add('توضیحات',r.notes);
   for(const row of r.issues??[])add(row.kind||'مانع',[row.section,row.description,row.followUp?'پیگیری: '+row.followUp:''].filter(Boolean).join('؛ '));
   for(const row of r.stops)add('توقف کار','توقف کار به علت '+row.reason+'؛ شروع توقف: '+(row.start||'ثبت نشده')+'؛ پایان توقف / بازگشایی: '+(row.end||'ثبت نشده')+(row.description?'؛ '+row.description:''));
-  for(const row of r.materials)if(row.event==='مورد انتظار')add('مصالح مورد انتظار',row.name+'، '+fmt(row.quantity)+' '+row.unit+(row.delivery?'؛ '+row.delivery:''));
-  for(const row of r.materials)if(row.event!=='مورد انتظار'&&row.delivery)add('توضیحات','مصالح ('+row.name+'، '+row.event+'): '+row.delivery);
   for(const row of managerFields(r).visitors)add('بازدید',[row.name,row.role,row.comments,row.findings].filter(Boolean).join('؛ '));
-  // Keep long notes in bounded text rows within this day's single form.
-  return blocks.flatMap(({type,text})=>(String(text).match(/[\s\S]{1,1200}/g)??[]).map(text=>({type,text})));
+  return blocks;
 }
-function dailyFormLayout(source,r,resources,notes){
+function dailyFormLayout(source,r,resources,notes,noteCapacity){
+  // Split the reviewed description area into execution stage and description.
+  source=source.replace(/<mergeCell\b[^>]*ref="C(6|[7-9]|1\d|2[01]):I\1"[^>]*\/>/g,(_,n)=>'<mergeCell ref="C'+n+':D'+n+'"/><mergeCell ref="E'+n+':I'+n+'"/>');
+  source=source.replace(/<mergeCells\b[^>]*>/,'<mergeCells count="'+(source.match(/<mergeCell\b/g)??[]).length+'">');
+  for(let n=6;n<=21;n++){
+    const style=new RegExp('<c\\b(?=[^>]*\\br="C'+n+'")[^>]*\\bs="(\\d+)"').exec(source)?.[1];
+    if(style)source=source.replace(new RegExp('<c\\b(?=[^>]*\\br="E'+n+'")[^>]*>'),tag=>tag.replace(/\s+s="[^"]*"/,'') .replace(/>$/,' s="'+style+'">'));
+  }
   const extraActivities=Math.max(0,r.activities.length-15);
   const extraResources=Math.max(0,resources.equipment.length-8,resources.materials.length-10,resources.people.length-25-extraActivities);
-  const extraNotes=Math.max(0,notes.length-5);
+  const extraNotes=Math.max(0,noteCapacity-5);
   const row=n=>n+(n>21?extraActivities:0)+(n>33?extraResources:0)+(n>42?extraNotes:0);
   const address=value=>value.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g,(_,col,n)=>col+row(Number(n)));
   const originalRows=new Map([...source.matchAll(/<row\b(?=[^>]*\br="(\d+)")[^>]*>[\s\S]*?<\/row>/g)].map(m=>[Number(m[1]),m[0]]));
@@ -1155,7 +1162,7 @@ function dailyFormLayout(source,r,resources,notes){
     notes:sorted(Array.from({length:5},(_,i)=>i+38),noteExtras)};
 }
 function dailyFormSheet(source,r,index,resources,notes,pageOptions={}){
-  const layout=dailyFormLayout(source,r,resources,notes);
+  const layout=dailyFormLayout(source,r,resources,notes,pageOptions.page>0?15:8);
   let xml=layout.xml;
   const numbers=new Map(),heights=new Map();
   const setAt=(address,value)=>{
@@ -1185,7 +1192,7 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={}){
   set('F1','گزارش کار روزانه کارگاهی'+(pageOptions.count>1?' — برگه '+(pageOptions.page+1)+' از '+pageOptions.count:''));
   set('F2','پروژه: '+r.project.name);set('F3',companyContractCaption(r.project));
   height(3,Math.max(27,Math.ceil(companyContractCaption(r.project).length/65)*18));
-  set('S1','شماره گزارش: '+r.project.id+'-'+r.date.replaceAll('/',''));height(1,Math.max(28,Math.ceil((r.project.id.length+22)/40)*18));
+  set('S1','شماره گزارش: '+r.project.id+'-'+pageOptions.reportNumber);height(1,Math.max(28,Math.ceil((r.project.id.length+22)/40)*18));
   set('S2','روز و تاریخ: '+weekday(r.date)+' '+persianDate(r.date));
   set('S3',f.workStart&&f.workEnd?'ساعت کاری: '+f.workStart+' تا '+f.workEnd:'ساعت کاری: ثبت نشده');
   const weather=['صاف','ابری','بارانی','طوفانی','برفی','یخبندان'];
@@ -1194,10 +1201,11 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={}){
   set('E5',f.minTemperature);set('M5',f.maxTemperature);set('Q5',!active?'علت غیر فعالی: '+r.closedReason:'');
   height(4,34);height(5,Math.max(32,Math.ceil((r.closedReason??'').length/40)*20));
   const activities=r.activities;
+  set('C6','مرحله اجرایی');set('E6','شرح فعالیت');
   activities.forEach((row,i)=>{
-    const n=layout.activities[i],description=[row.contractor,row.subActivity,row.description].filter(Boolean).join('؛ ');
-    setAt('A'+n,i+1);setAt('B'+n,row.discipline);setAt('C'+n,description);setAt('J'+n,row.quantity);setAt('L'+n,row.unit);setAt('M'+n,row.place);
-    heightAt(n,Math.max(23,Math.ceil(description.length/42)*15,Math.ceil((row.discipline??'').length/13)*16,Math.ceil((row.place??'').length/18)*14));
+    const n=layout.activities[i],description=[row.contractor,row.description].filter(Boolean).join('؛ ');
+    setAt('A'+n,i+1);setAt('B'+n,row.discipline);setAt('C'+n,row.subActivity);setAt('E'+n,description);setAt('J'+n,row.quantity);setAt('L'+n,row.unit);setAt('M'+n,row.place);
+    heightAt(n,Math.max(23,Math.ceil(description.length/28)*15,Math.ceil((row.subActivity??'').length/23)*15,Math.ceil((row.discipline??'').length/13)*16,Math.ceil((row.place??'').length/18)*14));
   });
   const peopleSlots=layout.people;
   for(const [i,n] of layout.activities.entries())setAt('A'+n,i<activities.length?i+1:null);
@@ -1222,9 +1230,9 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={}){
     const n=layout.materials[i];setAt('J'+n,i+1);setAt('K'+n,row.name);setAt('M'+n,row.unit);setAt('N'+n,row.in);setAt('O'+n,row.out);heightAt(n,Math.max(23,Math.ceil(row.name.length/15)*15));
   });
   set('B37','نوع مورد');
-  if(pageOptions.notesMoved)set('C37','توضیحات ضروری، موانع و مشکلات پروژه — تمام موارد در برگهٔ دوم');
+  set('C37','موانع و مشکلات، درخواست‌ها، توقف کار و بازدیدها');
   const noteLine=pageOptions.page>0?14:16;
-  notes.forEach(({type,text},i)=>{const n=layout.notes[i];setAt('A'+n,i+1);setAt('B'+n,type);setAt('C'+n,text);heightAt(n,Math.max(22,Math.ceil(type.length/12)*noteLine,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*noteLine));});
+  notes.forEach(({type,text},i)=>{const n=layout.notes[i];setAt('A'+n,(pageOptions.noteOffset??0)+i+1);setAt('B'+n,type);setAt('C'+n,text);heightAt(n,Math.max(22,Math.ceil(type.length/12)*noteLine,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*noteLine));});
   set('A44','امضاء سرپرست کارگاه: '+(r.project.manager??''));height(44,72);
   // Retain native formulas and provide fresh cached totals for viewers that do not calculate.
   function total(cell,refs){
@@ -1243,6 +1251,12 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={}){
   set('A35','جمع کل ماشین‌آلات'+(pageOptions.count>1?' این برگه':'')+(equipmentTotal===null?'':': '+fmt(equipmentTotal)));
   set('Q35','جمع کل نفرات'+(pageOptions.count>1?' این برگه':'')+(peopleTotal===null?'':': '+fmt(peopleTotal)));
   height(34,30);height(35,30);
+  // Fill the printable A4 portrait height at the form's width, rather than leave a blank lower half.
+  const width=[...source.matchAll(/<col\b[^>]*min="(\d+)"[^>]*max="(\d+)"[^>]*width="([^"]+)"/g)].reduce((sum,m)=>sum+(+m[2]-+m[1]+1)*Math.floor(+m[3]*7+5)*.75,0);
+  const targetHeight=width*841.89/(595.28-28.8);
+  const currentHeight=[...heights.values()].reduce((a,b)=>a+b,0);
+  const padding=Math.max(0,(targetHeight-currentHeight)/layout.notes.length);
+  for(const n of layout.notes)heightAt(n,(heights.get(n)??22)+padding);
   for(const [row,value] of heights)xml=xml.replace(new RegExp('<row\\b(?=[^>]*\\br="'+row+'")[^>]*>'),tag=>tag.replace(/\s+(?:ht|customHeight)="[^"]*"/g,'').slice(0,-1)+' ht="'+value+'" customHeight="1">');
   xml=xml.replace(/tabSelected="1"/g,'tabSelected="'+(index===0?'1':'0')+'"');
   xml=xml.replace(/codeName="[^"]*"/,'codeName="Daily'+(index+1)+'"');
@@ -1256,14 +1270,16 @@ async function dailyReportWorkbook(reports){
   dailyTemplateParts??=await unzip(new Blob([Uint8Array.from(atob(dailyTemplateBase64),c=>c.charCodeAt(0))]),{allowDeflate:true,maxBytes:8*1024*1024});
   const files=new Map(dailyTemplateParts),source=dec.decode(files.get('xl/worksheets/sheet1.xml'));
   const sheets=[];
+  const projectNumbers=new Map();
   for(const r of [...reports].sort((a,b)=>a.date.localeCompare(b.date))){
     const resources=dailyResourceRows(r),notes=dailyFooter(r);
-    const noteHeight=notes.reduce((sum,{type,text})=>sum+Math.max(22,Math.ceil(type.length/12)*16,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*16),0);
-    const moveNotes=notes.length>5||noteHeight>175;
-    const count=Math.max(1,Math.ceil(r.activities.length/15),Math.ceil(resources.people.length/25),Math.ceil(resources.equipment.length/8),Math.ceil(resources.materials.length/10),moveNotes?2:1);
+    const reportNumber=r.officeReportNumber??((projectNumbers.get(r.project.id)??0)+1);projectNumbers.set(r.project.id,reportNumber);
+    const notePages=notes.length<=8?1:1+Math.ceil((notes.length-8)/15);
+    const count=Math.max(1,Math.ceil(r.activities.length/15),Math.ceil(resources.people.length/25),Math.ceil(resources.equipment.length/8),Math.ceil(resources.materials.length/10),notePages);
     for(let page=0;page<count;page++){
       const pageResources={people:resources.people.slice(page*25,page*25+25),equipment:resources.equipment.slice(page*8,page*8+8),materials:resources.materials.slice(page*10,page*10+10)};
-      sheets.push({r:{...r,activities:r.activities.slice(page*15,page*15+15)},resources:pageResources,notes:page===(moveNotes?1:0)?notes:[],pageOptions:{page,count,notesMoved:moveNotes&&page===0},name:xlsxPersianDigits(r.date.replaceAll('/','-')+(count>1?'-'+(page+1):''))});
+      const noteOffset=page===0?0:8+(page-1)*15;
+      sheets.push({r:{...r,activities:r.activities.slice(page*15,page*15+15)},resources:pageResources,notes:notes.slice(noteOffset,noteOffset+(page===0?8:15)),pageOptions:{page,count,noteOffset,reportNumber},name:xlsxPersianDigits(r.date.replaceAll('/','-')+(count>1?'-'+(page+1):''))});
     }
   }
   const sheetRel=dec.decode(files.get('xl/worksheets/_rels/sheet1.xml.rels'));
@@ -1296,6 +1312,20 @@ let db, records=[], active='', projectId='', projectView='active', busy=false, d
 const profiles=new Map();
 let centralProjects=new Map();
 const current=()=>records.find(x=>reportKey(x.data)===active);
+function assignReportNumbers(entries){
+  const projects=new Map();
+  for(const entry of entries){
+    const state=projects.get(entry.data.project.id)??{used:new Set(),max:0};projects.set(entry.data.project.id,state);
+    if(Number.isSafeInteger(entry.officeReportNumber)&&entry.officeReportNumber>0&&!state.used.has(entry.officeReportNumber)){
+      state.used.add(entry.officeReportNumber);state.max=Math.max(state.max,entry.officeReportNumber);
+    }else delete entry.officeReportNumber;
+  }
+  for(const entry of [...entries].sort((a,b)=>a.data.date.localeCompare(b.data.date)))if(!entry.officeReportNumber){
+    const state=projects.get(entry.data.project.id);entry.officeReportNumber=++state.max;
+  }
+  return entries;
+}
+const dailyExportReport=entry=>({...entry.data,officeReportNumber:entry.officeReportNumber,project:{...entry.data.project,employer:centralProjects.get(entry.data.project.id)?.employer??entry.data.project.employer??''}});
 const status=(text,error=false)=>{
   by('message').textContent=displayFa(text);
   by('message').classList.toggle('error',error);
@@ -1309,11 +1339,12 @@ async function storedReports(){
     if(!original)continue;
     const sourceReport=await readReport(original.blob);
     const key=reportKey(sourceReport.data), previous=result.get(key);
-    result.set(key,{...sourceReport,originals:[...(previous?.originals??[]),...record.originals]});
+    result.set(key,{...sourceReport,officeReportNumber:previous?.officeReportNumber??record.officeReportNumber,originals:[...(previous?.originals??[]),...record.originals]});
   }
-  return [...result.values()];
+  return assignReportNumbers([...result.values()]);
 }
 async function commit(next){
+  assignReportNumbers(next);
   await dbAction(db,'archive',{records:next.map(x=>({...x,approved:true}))});
   records=next;
 }
@@ -1368,21 +1399,6 @@ function show(){
 by('dates').onchange=()=>{active=by('dates').value;show();};
 for(const [id,view] of [['show-active-projects','active'],['show-archived-projects','archived']])by(id).onclick=()=>{projectView=view;projectId='';active='';by('from').value='';show();};
 let editingProjectId,editingExpected=null,loginResolve,loginReject,officeSession;
-let projectContractRoleOptions=[...defaultContractRoles];
-const checkedContractRoles=()=>[...by('project-contract-roles').querySelectorAll('input:checked')].map(input=>input.value);
-function showContractRoles(selected=[]){
- by('project-contract-roles').innerHTML=projectContractRoleOptions.map(name=>'<label><input type="checkbox" value="'+esc(name)+'"'+(selected.includes(name)?' checked':'')+'>'+esc(name)+'</label>').join('');
-}
-by('add-contract-role').onclick=()=>{
- const input=by('new-contract-role'),name=input.value.trim();
- if(!name)return;
- try{
-  const selected=checkedContractRoles();projectContractRoleOptions=validateContractRoles([...projectContractRoleOptions,name]);
-  showContractRoles([...selected,name]);input.value='';
- }catch(e){status(e.message,true);}
-};
-by('new-contract-role').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();by('add-contract-role').click();}};
-showContractRoles();
 by('project-activities').innerHTML=disciplineOptions.map(name=>'<label>'+esc(name)+'<textarea data-project-activities="'+esc(name)+'" rows="4"></textarea></label>').join('');
 function addProjectContractor(row={}){
  const element=document.createElement('div');element.className='row';
@@ -1401,8 +1417,7 @@ function fillProjectForm(id){
  editingProjectId=id;
  const project=centralProjects.get(id)??records.find(r=>r.data.project.id===id)?.data.project;
  editingExpected=centralProjects.has(id)?{...centralProjects.get(id)}:null;
- projectContractRoleOptions=validateContractRoles([...defaultContractRoles,...(project?.contractRoleOptions??[]),...(project?.contractRoles??[])]);
- showContractRoles(project?.contractRoles??[]);by('new-contract-role').value='';
+ by('project-employer').value=project?.employer??'';
  by('project-id').value=project?.id??'';by('project-name').value=project?.name??'';by('project-manager').value=project?.manager??'';
  by('project-id').readOnly=!!editingExpected;
  by('project-archived').checked=project?.archived===true;
@@ -1449,7 +1464,7 @@ by('catalog-logout').onclick=async()=>{
  status('از بخش ویرایش پروژه‌ها خارج شدید.');
 };
 by('catalog-refresh').onclick=()=>action(refreshCentralProjects);
-by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();projectContractRoleOptions=[...defaultContractRoles];showContractRoles();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('delete-project').textContent='انتقال پروژه به بایگانی';by('project-id').focus();};
+by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('delete-project').textContent='انتقال پروژه به بایگانی';by('project-id').focus();};
 async function saveCentralProject(project,remove=false){
  await requestOfficeLogin();
  const response=await fetch(projectService+'/projects',{method:remove?'DELETE':'PUT',
@@ -1472,7 +1487,7 @@ by('project-form').onsubmit=e=>{
  action(async()=>{
   const activityCatalog=validateActivityCatalog(Object.fromEntries([...by('project-activities').querySelectorAll('textarea')].map(field=>[field.dataset.projectActivities,field.value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean)])));
   const contractors=validateContractors([...by('project-contractors').children].map(row=>({name:row.querySelector('[data-contractor-name]').value,discipline:row.querySelector('[data-contractor-discipline]').value})));
-  const project={id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),activityCatalog,contractors,contractRoles:validateContractRoles(checkedContractRoles()),contractRoleOptions:projectContractRoleOptions,archived:by('project-archived').checked};
+  const project={...editingExpected,id:by('project-id').value.trim(),name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,contractors,archived:by('project-archived').checked};
   validateCatalog([project]);await saveCentralProject(project);
  });
 };
@@ -1545,7 +1560,7 @@ async function writeReportDay(entry,originals=entry.originals){
   }
   const projectReports=(await storedReports()).filter(item=>item.data.project.id===entry.data.project.id).map(item=>item.data);
   const results=await Promise.allSettled([
-    (async()=>writeArchiveFile(folder,dailyArchiveName(entry.data),await dailyReportWorkbook([entry.data])))(),
+    (async()=>writeArchiveFile(folder,dailyArchiveName(entry.data),await dailyReportWorkbook([dailyExportReport(entry)])))(),
     (async()=>writeArchiveFile(await projectFolder(entry.data),'دیتابیس پروژه.xlsx',await reportWorkbook(projectReports)))()
   ]);
   results.forEach((result,i)=>{if(result.status==='rejected')failures.push((i?'دیتابیس پروژه: ':'گزارش روزانه: ')+result.reason.message);});
@@ -1602,7 +1617,7 @@ by('import').onchange=e=>{
           let saved=previous;
           if(!duplicate){
             original={name:file.name,received:new Date().toISOString(),blob:file};
-            saved={...entry,originals:[...(previous?.originals??[]),original]};
+            saved={...entry,officeReportNumber:previous?.officeReportNumber,originals:[...(previous?.originals??[]),original]};
             await commit([...records.filter(x=>reportKey(x.data)!==key),saved]);
           }
           active=key;projectId=entry.data.project.id;projectView=centralProjects.get(projectId)?.archived?'archived':'active';
@@ -1652,7 +1667,7 @@ by('restore').onchange=e=>{
           originals.push(original);
           originals.sort((a,b)=>a.received.localeCompare(b.received));
           const latest=originals.at(-1)===original?entry:previous;
-          next.set(key,{...latest,originals});
+          next.set(key,{...latest,officeReportNumber:previous?.officeReportNumber??item.officeReportNumber,originals});
         }
       }
       await commit([...next.values()]);
@@ -1681,9 +1696,9 @@ async function saveExport(blob,name,folder,fileName,label){
 const downloadDay=kind=>action(async()=>{
   const key=active;
   await withArchiveLock(async()=>{
-    const stored=await storedReports(),r=stored.find(entry=>reportKey(entry.data)===key)?.data;
+    const stored=await storedReports(),entry=stored.find(entry=>reportKey(entry.data)===key),r=entry?.data;
     if(!r)return;
-    if(kind==='daily')await saveExport(await dailyReportWorkbook([r]),exportName(r,'گزارش روزانه_'+r.date,'xlsx'),()=>dayFolder(r),dailyArchiveName(r),'اکسل گزارش روزانه');
+    if(kind==='daily')await saveExport(await dailyReportWorkbook([dailyExportReport(entry)]),exportName(r,'گزارش روزانه_'+r.date,'xlsx'),()=>dayFolder(r),dailyArchiveName(r),'اکسل گزارش روزانه');
     else await saveExport(await reportWorkbook(stored.filter(item=>item.data.project.id===r.project.id).map(item=>item.data)),filename(projectName(r)+'_دیتابیس')+'.xlsx',()=>projectFolder(r),'دیتابیس پروژه.xlsx','اکسل دیتابیس پروژه');
   });
 });
@@ -1729,14 +1744,14 @@ const downloadPeriod=kind=>action(async()=>{
   if(!r)return;
   const {from,to,reports}=periodSelection();
   const label=kind==='daily'?'گزارش‌های روزانه':'دیتابیس بازه',name=exportName(r,label+'_'+from+'_تا_'+to,'xlsx');
-  const blob=kind==='daily'?await dailyReportWorkbook(reports):await reportWorkbook(reports);
+  const blob=kind==='daily'?await dailyReportWorkbook(reports.map(r=>dailyExportReport(records.find(entry=>reportKey(entry.data)===reportKey(r))))):await reportWorkbook(reports);
   await saveExport(blob,name,async()=>(await projectFolder(r)).getDirectoryHandle('گزارش‌های بازه‌ای',{create:true}),name,label);
 });
 by('period-download').onclick=()=>downloadPeriod('daily');
 by('period-excel').onclick=()=>downloadPeriod('database');
 (async()=>{
   try{
-    db=await database('office');records=await storedReports();
+    db=await database('office');records=await storedReports();await commit(records);
     for(const p of (await dbAction(db,'projects'))??[])profiles.set(p.id,p);
     directory=await dbAction(db,'directory');
   }
