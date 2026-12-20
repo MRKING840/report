@@ -176,7 +176,9 @@ function report(raw){
   if(!['کاری','تعطیل','فعال','غیر فعال'].includes(raw.status)) throw Error('وضعیت پروژه نامعتبر است.');
   const clean={version:1,project:{id:raw.project.id,name:raw.project.name}, date:day(raw.date).text,status:raw.status, closedReason:String(raw.closedReason??''),notes:String(raw.notes??'')};
   if(typeof raw.project.manager==='string'&&raw.project.manager.trim())clean.project.manager=raw.project.manager.trim();
-  if(raw.project.contractors!==undefined)clean.project.contractors=validateContractors(raw.project.contractors);
+  if(raw.project.code!==undefined)clean.project.code=validateProjectCode(raw.project.code);
+  if(raw.project.disciplines!==undefined)clean.project.disciplines=validateDisciplines(raw.project.disciplines);
+  if(raw.project.contractors!==undefined)clean.project.contractors=validateContractors(raw.project.contractors,projectDisciplines(clean.project));
   if(raw.project.contractRoles!==undefined)clean.project.contractRoles=validateContractRoles(raw.project.contractRoles);
   if(raw.project.contractRoleOptions!==undefined)clean.project.contractRoleOptions=validateContractRoles(raw.project.contractRoleOptions);
   if(raw.project.employer!==undefined)clean.project.employer=validateEmployer(raw.project.employer);
@@ -190,7 +192,7 @@ function report(raw){
         let val=String(row[id]??'').trim();
         try {
           if(type==='int'||type==='num') val=number(val,type==='int');
-          if(Array.isArray(type) && val && !type.includes(val) && !(id==='discipline'&&legacyDisciplines.includes(val))) throw Error();
+          if(Array.isArray(type) && val && !(id==='discipline'? [...projectDisciplines(clean.project),...legacyDisciplines]:type).includes(val)) throw Error();
           if(type==='time' && val && !/^([01]\d|2[0-3]):[0-5]\d$/.test(val)) throw Error();
         } catch {throw Error(g.title+'، '+label+' نامعتبر است.');}
         return [id,val];
@@ -272,9 +274,18 @@ function validateEmployer(value){
   if(typeof value!=='string'||value.length>200)throw Error('نام کارفرما معتبر نیست؛ حداکثر ۲۰۰ نویسه وارد کنید.');
   return value.trim();
 }
-function validateActivityCatalog(value={}){
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!disciplineOptions.includes(key)))throw Error('فهرست مراحل اجرایی پروژه معتبر نیست.');
-  return Object.fromEntries(disciplineOptions.flatMap(key=>{
+function validateProjectCode(value){
+  if(typeof value!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(value))throw Error('کد پروژه معتبر نیست؛ از حروف کوچک انگلیسی، عدد و خط تیره استفاده کنید.');
+  return value;
+}
+function validateDisciplines(value=disciplineOptions){
+  if(!Array.isArray(value)||!value.length||value.length>50||value.some(name=>typeof name!=='string'||!name.trim()||name.length>100||/^_|^(constructor|prototype)$/.test(name.trim())))throw Error('نام رسته معتبر نیست؛ بین ۱ تا ۵۰ رسته و حداکثر ۱۰۰ نویسه برای هر نام وارد کنید.');
+  const names=value.map(name=>name.trim());if(new Set(names).size!==names.length)throw Error('نام رسته‌ها نباید تکراری باشد.');return names;
+}
+const projectDisciplines=project=>project.disciplines??disciplineOptions;
+function validateActivityCatalog(value={},allowed=disciplineOptions){
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))throw Error('فهرست مراحل اجرایی پروژه معتبر نیست.');
+  return Object.fromEntries(allowed.flatMap(key=>{
     const rows=value[key]??[];
     if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ مرحله اجرایی و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
     const list=[...new Set(rows.map(item=>item.trim()))];
@@ -286,26 +297,27 @@ function validateContractRoles(value=[]){
   if(!Array.isArray(value)||value.length>100||value.some(item=>typeof item!=='string'||!item.trim()||item.length>100))throw Error('فهرست نوع قرارداد معتبر نیست؛ برای هر عنوان حداکثر ۱۰۰ نویسه وارد کنید.');
   return [...new Set(value.map(item=>item.trim()))];
 }
-function validateContractors(value=[]){
+function validateContractors(value=[],allowed=disciplineOptions){
   if(!Array.isArray(value))throw Error('فهرست پیمانکاران معتبر نیست.');
   const names=new Set();
   return value.map(row=>{
     const name=typeof row?.name==='string'?row.name.trim():'';
-    if(!name||name.length>200||names.has(name)||!disciplineOptions.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
+    if(!name||name.length>200||names.has(name)||!allowed.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
     names.add(name);return {name,discipline:row.discipline};
   });
 }
 function validateCatalog(value){
   if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
-  const ids=new Set();
+  const ids=new Set(),codes=new Set();
   return value.map(item=>{
     if(item?.archived!==undefined&&typeof item.archived!=='boolean')throw Error('وضعیت بایگانی پروژه معتبر نیست.');
     if(typeof item?.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(item.id)||['index','sw'].includes(item.id)||ids.has(item.id)||
       typeof item.name!=='string'||!item.name.trim()||typeof item.manager!=='string'||!item.manager.trim()){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
-    ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    const code=validateProjectCode(item.code??item.id),allowed=validateDisciplines(item.disciplines??disciplineOptions);
+    if(codes.has(code))throw Error('کد پروژه باید یکتا باشد.');codes.add(code);ids.add(item.id);
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -584,12 +596,13 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(data.status==='کاری')data.status='فعال';
     if(data.status==='تعطیل')data.status='غیر فعال';
     for(const row of data.labor){const official=officialContractors(data).find(item=>item.name===String(row.contractor??'').trim());if(official)row.discipline=official.discipline;}
-    for(const row of [...data.labor,...data.activities])row.discipline=currentDiscipline(row.discipline);
+    for(const row of [...data.labor,...data.activities])if(!projectDisciplines(data.project).includes(row.discipline))row.discipline=currentDiscipline(row.discipline);
     syncActivityDisciplines(data);syncSubActivities(data);
   }
   const contractors=mobile?activityContractors(data):[];
   const rowsOwner=key=>mobile&&Object.hasOwn(mobileReportGroups,key)?data.formFields:data;
   function rowField(key,row,id,label,type){
+    if(id==='discipline')type=projectDisciplines(data.project);
     if(id==='shift')return field(label,choose(id,row[id]||'روز',shiftOptions,false));
     if(mobile&&key==='labor'&&officialContractors(data).length){
       if(id==='contractor')return field(label,textInput(id,row[id]).replace('<input ','<input list="labor-contractor-names" placeholder="انتخاب یا نوشتن نام پیمانکار" '));
@@ -616,13 +629,13 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     return field(label,Array.isArray(type)?choose(id,row[id],type):textInput(id,row[id],type));
   }
   const sections=[];
-  const projectOptions=projectList.map(({id,name})=>'<option value="'+esc(id)+'"'+(id===data.project.id?' selected':'')+'>'+esc(name)+' · '+esc(id)+'</option>').join('');
+  const projectOptions=projectList.map(({id,name,code})=>'<option value="'+esc(id)+'"'+(id===data.project.id?' selected':'')+'>'+esc(name)+' · '+esc(code??id)+'</option>').join('');
   const projectFields=mobile?
     '<h2>مشخصات پروژه</h2><div class="grid">'+
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
     field('نام کارفرما','<input readonly data-project-profile="employer" value="'+esc(data.project.employer??'')+'">')+
     field('نام کارگاه','<input readonly data-project-profile="name" value="'+esc(data.project.name)+'">')+
-    field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.id)+'">')+
+    field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.code??data.project.id)+'">')+
     field('نام و نام خانوادگی سرپرست کارگاه','<input readonly data-project-profile="manager" value="'+esc(data.project.manager)+'">')+
     '</div>':'';
   const weatherFields=mobile?
@@ -782,7 +795,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(e.target.hasAttribute('data-project-select')){
       const selected=projectList.find(item=>item.id===e.target.value);
       data.project=selected?{...selected}:emptyProject();
-      for(const field of container.querySelectorAll('[data-project-profile]'))field.value=data.project[field.dataset.projectProfile];
+      for(const field of container.querySelectorAll('[data-project-profile]'))field.value=field.dataset.projectProfile==='id'?(data.project.code??data.project.id):(data.project[field.dataset.projectProfile]??'');
       onChange(true,false);
       return;
     }
@@ -1217,7 +1230,7 @@ function reportRows(key){
       const subOptions=key==='activities'&&id==='subActivity'?activitySubOptions({project:selectedProject()},raw):null;
       const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description')||(subOptions&&subOptions.length===0);
       if(subOptions?.length===0)return [id,''];
-      const options=subOptions??(key==='activities'&&id==='contractor'?activityContractors(draft):type);
+      const options=subOptions??(id==='discipline'?projectDisciplines(selectedProject()):key==='activities'&&id==='contractor'?activityContractors(draft):type);
       if(Array.isArray(options)){
         if(key==='activities'&&id==='discipline'&&raw.contractor!==companyWorkforce&&!value){
           throw Error(position+' · رستهٔ پیمانکار را در مرحلهٔ نیروی انسانی بررسی کنید؛ برای هر نام پیمانکار یک رستهٔ مشخص ثبت کنید.');
@@ -1294,7 +1307,7 @@ function render(){
     try{
       const data=reportData();
       by('confirm-report').disabled=false;
-      by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · سرپرست کارگاه '+esc(data.project.manager)+' · شناسه '+esc(data.project.id)+'</p>'+mobileDetails(data.formFields)+detail(data,{reportGroups:previewGroups})+'<div class="photos">'+photoHtml(photos)+'</div>';
+      by('preview-detail').innerHTML='<p>کارگاه '+esc(data.project.name)+' · سرپرست کارگاه '+esc(data.project.manager)+' · شناسه '+esc(data.project.code??data.project.id)+'</p>'+mobileDetails(data.formFields)+detail(data,{reportGroups:previewGroups})+'<div class="photos">'+photoHtml(photos)+'</div>';
       prepareReview(data);
     } catch(e){
       by('preview-detail').textContent=e.message;
