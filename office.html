@@ -1107,13 +1107,45 @@ function dailyFooter(r){
   for(const row of r.materials)if(row.event==='مورد انتظار')blocks.push('مصالح مورد انتظار: '+row.name+'، '+fmt(row.quantity)+' '+row.unit+(row.delivery?'؛ '+row.delivery:''));
   for(const row of r.materials)if(row.event!=='مورد انتظار'&&row.delivery)blocks.push('توضیحات مصالح ('+row.name+'، '+row.event+'): '+row.delivery);
   for(const row of managerFields(r).visitors)blocks.push('بازدید: '+[row.name,row.role,row.comments,row.findings].filter(Boolean).join('؛ '));
-  // Continue long notes on further form sheets instead of dropping text or squeezing the font.
+  // Keep long notes in bounded text rows within this day's single form.
   return blocks.flatMap(text=>String(text).match(/[\s\S]{1,1200}/g)??[]);
 }
-function dailyFormSheet(source,r,page,index,count,resources,notes){
-  let xml=source;
+function dailyFormLayout(source,r,resources,notes){
+  const extraActivities=Math.max(0,r.activities.length-15);
+  const extraResources=Math.max(0,resources.equipment.length-8,resources.materials.length-10,resources.people.length-25-extraActivities);
+  const extraNotes=Math.max(0,notes.length-5);
+  const row=n=>n+(n>21?extraActivities:0)+(n>33?extraResources:0)+(n>42?extraNotes:0);
+  const address=value=>value.replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g,(_,col,n)=>col+row(Number(n)));
+  const originalRows=new Map([...source.matchAll(/<row\b(?=[^>]*\br="(\d+)")[^>]*>[\s\S]*?<\/row>/g)].map(m=>[Number(m[1]),m[0]]));
+  const originalMerges=[...source.matchAll(/<mergeCell\b[^>]*ref="([^"]+)"[^>]*\/>/g)].map(m=>m[1]);
+  let xml=source.replace(/\b(r|ref|sqref|activeCell|topLeftCell)="([^"]*)"/g,(_,key,value)=>key+'="'+(key==='r'&&/^\d+$/.test(value)?row(Number(value)):address(value))+'"');
+  xml=xml.replace(/<f>([\s\S]*?)<\/f>/g,(_,formula)=>'<f>'+formula.replace(/(:\s*\$?[A-Z]{1,3}\$?)(33)\b/g,'$1__RESOURCE_END__').replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g,(_,col,n)=>col+row(Number(n))).replaceAll('__RESOURCE_END__',String(row(33)+extraResources))+'</f>');
+  const addedMerges=[];
+  function insert(after,count){
+    if(!count)return [];
+    const rows=Array.from({length:count},(_,i)=>row(after)+i+1);
+    const copies=rows.map(n=>{
+      for(const ref of originalMerges)if(new RegExp('^[A-Z]+'+after+':[A-Z]+'+after+'$').test(ref))addedMerges.push(ref.replace(/\d+/g,String(n)));
+      return originalRows.get(after).replace(/\br="([A-Z]*)(\d+)"/g,(_,col)=>'r="'+col+n+'"');
+    }).join('');
+    xml=xml.replace(new RegExp('(<row\\b(?=[^>]*\\br="'+row(after)+'")[^>]*>[\\s\\S]*?<\\/row>)'),match=>match+copies);
+    return rows;
+  }
+  const activityExtras=insert(21,extraActivities),resourceExtras=insert(33,extraResources),noteExtras=insert(42,extraNotes);
+  if(addedMerges.length){xml=xml.replace('</mergeCells>',addedMerges.map(ref=>'<mergeCell ref="'+ref+'"/>').join('')+'</mergeCells>');xml=xml.replace(/<mergeCells\b[^>]*>/,'<mergeCells count="'+(originalMerges.length+addedMerges.length)+'">');}
+  const sorted=(base,extra)=>[...base.map(row),...extra].sort((a,b)=>a-b);
+  return {xml,row,address,lastRow:row(44),
+    activities:sorted(Array.from({length:15},(_,i)=>i+7),activityExtras),
+    people:sorted([...Array.from({length:15},(_,i)=>i+8),...Array.from({length:10},(_,i)=>i+24)],[...activityExtras,...resourceExtras]),
+    equipment:sorted(Array.from({length:8},(_,i)=>i+26),resourceExtras),
+    materials:sorted(Array.from({length:10},(_,i)=>i+26),resourceExtras),
+    notes:sorted(Array.from({length:5},(_,i)=>i+38),noteExtras)};
+}
+function dailyFormSheet(source,r,index,resources,notes){
+  const layout=dailyFormLayout(source,r,resources,notes);
+  let xml=layout.xml;
   const numbers=new Map(),heights=new Map();
-  const set=(address,value)=>{
+  const setAt=(address,value)=>{
     const pattern=new RegExp('<c\\b(?=[^>]*\\br="'+address+'")([^>]*?)(?:/>|>[\\s\\S]*?</c>)');
     if(!pattern.test(xml))throw Error('خانهٔ قالب گزارش یافت نشد: '+address);
     xml=xml.replace(pattern,(_,attrs)=>{
@@ -1125,9 +1157,15 @@ function dailyFormSheet(source,r,page,index,count,resources,notes){
       return '<c'+attrs+' t="inlineStr"><is><t xml:space="preserve">'+xlsxText(text)+'</t></is></c>';
     });
   };
-  const height=(row,value)=>heights.set(row,Math.min(409,Math.max(heights.get(row)??0,value)));
+  const set=(address,value)=>setAt(layout.address(address),value);
+  const heightAt=(row,value)=>heights.set(row,Math.min(409,Math.max(heights.get(row)??0,value)));
+  const height=(row,value)=>heightAt(layout.row(row),value);
+  // Compact unused grid space, then allow populated rows to grow for their full text.
+  for(let n=7;n<=layout.row(35);n++)heightAt(n,7);
+  for(const n of layout.notes)heightAt(n,5);
+  height(6,28);height(7,22);height(23,24);height(24,22);height(25,22);height(36,5);height(37,26);height(43,5);
   const f=managerFields(r),active=['فعال','کاری'].includes(r.status);
-  set('F1','گزارش کار روزانه کارگاهی'+(count>1?' — صفحه '+(page+1)+' از '+count:''));
+  set('F1','گزارش کار روزانه کارگاهی');
   set('F2','پروژه: '+r.project.name);set('F3',companyContractCaption(r.project));
   height(3,Math.max(27,Math.ceil(companyContractCaption(r.project).length/65)*18));
   set('S1','شماره گزارش: '+r.project.id+'-'+r.date.replaceAll('/',''));height(1,Math.max(28,Math.ceil((r.project.id.length+22)/40)*18));
@@ -1137,54 +1175,61 @@ function dailyFormSheet(source,r,page,index,count,resources,notes){
   ['D4','F4','H4','K4','M4','O4'].forEach((cell,i)=>set(cell,(f.weather===weather[i]?'■ ':'□ ')+weather[i]));
   set('T4',(active?'■ ':'□ ')+'فعال');set('V4',(!active?'■ ':'□ ')+'غیرفعال');
   set('E5',f.minTemperature);set('M5',f.maxTemperature);set('Q5',!active?'علت غیر فعالی: '+r.closedReason:'');
-  height(4,42);height(5,Math.max(38,Math.ceil((r.closedReason??'').length/40)*22));
-  // Each continuation repeats the original form with the next rows of each section.
-  const activities=r.activities.slice(page*15,page*15+15);
+  height(4,34);height(5,Math.max(32,Math.ceil((r.closedReason??'').length/40)*20));
+  const activities=r.activities;
   activities.forEach((row,i)=>{
-    const n=i+7,description=[row.contractor,row.subActivity,row.description].filter(Boolean).join('؛ ');
-    set('A'+n,page*15+i+1);set('B'+n,row.discipline);set('C'+n,description);set('J'+n,row.quantity);set('L'+n,row.unit);set('M'+n,row.place);
-    height(n,Math.max(35,Math.ceil(description.length/42)*16,Math.ceil((row.discipline??'').length/13)*17,Math.ceil((row.place??'').length/18)*15));
+    const n=layout.activities[i],description=[row.contractor,row.subActivity,row.description].filter(Boolean).join('؛ ');
+    setAt('A'+n,i+1);setAt('B'+n,row.discipline);setAt('C'+n,description);setAt('J'+n,row.quantity);setAt('L'+n,row.unit);setAt('M'+n,row.place);
+    heightAt(n,Math.max(23,Math.ceil(description.length/42)*15,Math.ceil((row.discipline??'').length/13)*16,Math.ceil((row.place??'').length/18)*14));
   });
-  const peopleSlots=[...Array.from({length:15},(_,i)=>i+8),...Array.from({length:10},(_,i)=>i+24)];
+  const peopleSlots=layout.people;
+  for(const [i,n] of layout.activities.entries())setAt('A'+n,i+1);
+  for(const [i,n] of peopleSlots.entries())setAt('Q'+n,i+1);
+  for(const [i,n] of layout.equipment.entries())setAt('A'+n,i+1);
+  for(const [i,n] of layout.materials.entries())setAt('J'+n,i+1);
+  for(const [i,n] of layout.notes.entries())setAt('A'+n,i+1);
   function shifts(row,n,columns){
-    if(row.day!==null)set(columns[0]+n,row.day);
-    if(row.night!==null)set(columns[1]+n,row.night);
-    if(row.unknown!==null){if(row.day===null)set(columns[0]+n,'ثبت نشده');if(row.night===null)set(columns[1]+n,'ثبت نشده');}
+    if(row.day!==null)setAt(columns[0]+n,row.day);
+    if(row.night!==null)setAt(columns[1]+n,row.night);
+    if(row.unknown!==null){if(row.day===null)setAt(columns[0]+n,'ثبت نشده');if(row.night===null)setAt(columns[1]+n,'ثبت نشده');}
   }
-  resources.people.slice(page*25,page*25+25).forEach((row,i)=>{
+  resources.people.forEach((row,i)=>{
     const n=peopleSlots[i],label=row.name+(row.unknown!==null?'؛ '+fmt(row.unknown)+' نفر با نوبت ثبت‌نشده':'');
-    set('Q'+n,page*25+i+1);set('R'+n,label);shifts(row,n,row.kind==='company'?['T','U']:['V','W']);height(n,Math.max(35,Math.ceil(label.length/22)*17));
+    setAt('Q'+n,i+1);setAt('R'+n,label);shifts(row,n,row.kind==='company'?['T','U']:['V','W']);heightAt(n,Math.max(23,Math.ceil(label.length/22)*16));
   });
-  resources.equipment.slice(page*8,page*8+8).forEach((row,i)=>{
-    const n=i+26,label=row.name+(row.operation?' ('+row.operation+')':'')+(row.description?'؛ '+row.description:'')+(row.unknown!==null?'؛ '+fmt(row.unknown)+' دستگاه با نوبت ثبت‌نشده':'');
-    set('A'+n,page*8+i+1);set('B'+n,label);shifts(row,n,row.ownership==='شرکتی'?['E','F']:['G','H']);height(n,Math.max(40,Math.ceil(label.length/24)*16));
+  resources.equipment.forEach((row,i)=>{
+    const n=layout.equipment[i],label=row.name+(row.operation?' ('+row.operation+')':'')+(row.description?'؛ '+row.description:'')+(row.unknown!==null?'؛ '+fmt(row.unknown)+' دستگاه با نوبت ثبت‌نشده':'');
+    setAt('A'+n,i+1);setAt('B'+n,label);shifts(row,n,row.ownership==='شرکتی'?['E','F']:['G','H']);heightAt(n,Math.max(25,Math.ceil(label.length/24)*15));
   });
-  resources.materials.slice(page*10,page*10+10).forEach((row,i)=>{
-    const n=i+26;set('J'+n,page*10+i+1);set('K'+n,row.name);set('M'+n,row.unit);set('N'+n,row.in);set('O'+n,row.out);height(n,Math.max(35,Math.ceil(row.name.length/15)*16));
+  resources.materials.forEach((row,i)=>{
+    const n=layout.materials[i];setAt('J'+n,i+1);setAt('K'+n,row.name);setAt('M'+n,row.unit);setAt('N'+n,row.in);setAt('O'+n,row.out);heightAt(n,Math.max(23,Math.ceil(row.name.length/15)*15));
   });
-  notes.slice(page*5,page*5+5).forEach((text,i)=>{const n=i+38;set('A'+n,page*5+i+1);set('C'+n,text);height(n,Math.max(30,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*18));});
-  set('A44','امضاء سرپرست کارگاه: '+(r.project.manager??''));height(44,72);
+  notes.forEach((text,i)=>{const n=layout.notes[i];setAt('A'+n,i+1);setAt('C'+n,text);heightAt(n,Math.max(22,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*16));});
+  set('A44','امضاء سرپرست کارگاه: '+(r.project.manager??''));height(44,48);
   // Retain native formulas and provide fresh cached totals for viewers that do not calculate.
   function total(cell,refs){
+    cell=layout.address(cell);
     const values=refs.map(ref=>numbers.get(ref)).filter(Number.isFinite),value=values.length?values.reduce((a,b)=>a+b,0):null;
     if(value!==null)numbers.set(cell,value);
     const pattern=new RegExp('(<c\\b(?=[^>]*\\br="'+cell+'")([^>]*?)>)([\\s\\S]*?)(</c>)');
     xml=xml.replace(pattern,(_,open,attrs,body)=>'<c'+attrs.replace(/\s+t="[^"]*"/g,'')+(value===null?' t="str"':'')+'>'+body.replace(/<v[^>]*>.*?<\/v>/s,'<v>'+(value??'')+'</v>')+'</c>');
   }
-  for(const col of ['E','F','G','H'])total(col+'34',Array.from({length:8},(_,i)=>col+(26+i)));
+  for(const col of ['E','F','G','H'])total(col+'34',layout.equipment.map(n=>col+n));
   for(const col of ['T','U','V','W'])total(col+'34',peopleSlots.map(n=>col+n));
-  for(const [cell,refs] of [['E35',['E34','F34']],['G35',['G34','H34']],['T35',['T34','U34']],['V35',['V34','W34']]])total(cell,refs);
-  const combined=refs=>{const values=refs.map(ref=>numbers.get(ref)).filter(Number.isFinite);return values.length?values.reduce((a,b)=>a+b,0):null;};
+  for(const [cell,refs] of [['E35',['E34','F34']],['G35',['G34','H34']],['T35',['T34','U34']],['V35',['V34','W34']]])total(cell,refs.map(layout.address));
+  const combined=refs=>{const values=refs.map(ref=>numbers.get(layout.address(ref))).filter(Number.isFinite);return values.length?values.reduce((a,b)=>a+b,0):null;};
   const equipmentTotal=combined(['E35','G35']),peopleTotal=combined(['T35','V35']);
   set('A34','جمع ماشین‌آلات در نوبت‌ها');set('Q34','جمع نفرات در نوبت‌ها');
-  set('A35','جمع کل ماشین‌آلات'+(count>1?' این برگه':'')+(equipmentTotal===null?'':': '+fmt(equipmentTotal)));
-  set('Q35','جمع کل نفرات'+(count>1?' این برگه':'')+(peopleTotal===null?'':': '+fmt(peopleTotal)));
-  height(34,38);height(35,38);
+  set('A35','جمع کل ماشین‌آلات'+(equipmentTotal===null?'':': '+fmt(equipmentTotal)));
+  set('Q35','جمع کل نفرات'+(peopleTotal===null?'':': '+fmt(peopleTotal)));
+  height(34,30);height(35,30);
   for(const [row,value] of heights)xml=xml.replace(new RegExp('<row\\b(?=[^>]*\\br="'+row+'")[^>]*>'),tag=>tag.replace(/\s+(?:ht|customHeight)="[^"]*"/g,'').slice(0,-1)+' ht="'+value+'" customHeight="1">');
   xml=xml.replace(/tabSelected="1"/g,'tabSelected="'+(index===0?'1':'0')+'"');
   xml=xml.replace(/codeName="[^"]*"/,'codeName="Daily'+(index+1)+'"');
   xml=xml.replace(/xr:uid="[^"]*"/,'xr:uid="{'+crypto.randomUUID().toUpperCase()+'}"');
-  return xml;
+  xml=xml.replace(/<(?:rowBreaks|colBreaks)\b[^>]*>[\s\S]*?<\/(?:rowBreaks|colBreaks)>/g,'');
+  xml=xml.replace(/<pageSetup\b[^>]*\/>/,tag=>tag.replace(/\s+(?:fitToWidth|fitToHeight|scale)="[^"]*"/g,'').slice(0,-2)+' fitToWidth="1" fitToHeight="1"/>');
+  return {xml,lastRow:layout.lastRow};
 }
 async function dailyReportWorkbook(reports){
   if(!reports.length)throw Error('گزارشی برای خروجی انتخاب نشده است.');
@@ -1193,15 +1238,15 @@ async function dailyReportWorkbook(reports){
   const sheets=[];
   for(const r of [...reports].sort((a,b)=>a.date.localeCompare(b.date))){
     const resources=dailyResourceRows(r),notes=dailyFooter(r);
-    const count=Math.max(1,Math.ceil(r.activities.length/15),Math.ceil(resources.people.length/25),Math.ceil(resources.equipment.length/8),Math.ceil(resources.materials.length/10),Math.ceil(notes.length/5));
-    for(let page=0;page<count;page++)sheets.push({r,page,count,resources,notes,name:r.date.replaceAll('/','-')+(count>1?'-'+(page+1):'')});
+    sheets.push({r,resources,notes,name:r.date.replaceAll('/','-')});
   }
   const sheetRel=dec.decode(files.get('xl/worksheets/_rels/sheet1.xml.rels'));
   const drawing=files.get('xl/drawings/drawing1.xml'),drawingRels=files.get('xl/drawings/_rels/drawing1.xml.rels');
   let types=dec.decode(files.get('[Content_Types].xml'));
   for(const [index,s] of sheets.entries()){
     const id=index+1;
-    files.set('xl/worksheets/sheet'+id+'.xml',enc.encode(dailyFormSheet(source,s.r,s.page,index,s.count,s.resources,s.notes)));
+    const form=dailyFormSheet(source,s.r,index,s.resources,s.notes);s.lastRow=form.lastRow;
+    files.set('xl/worksheets/sheet'+id+'.xml',enc.encode(form.xml));
     files.set('xl/worksheets/_rels/sheet'+id+'.xml.rels',enc.encode(sheetRel.replaceAll('drawing1.xml','drawing'+id+'.xml')));
     if(id>1){
       files.set('xl/drawings/drawing'+id+'.xml',drawing);
@@ -1211,7 +1256,7 @@ async function dailyReportWorkbook(reports){
   }
   let book=dec.decode(files.get('xl/workbook.xml'));
   book=book.replace(/<sheets>.*?<\/sheets>/s,'<sheets>'+sheets.map((s,i)=>'<sheet name="'+xlsxText(s.name)+'" sheetId="'+(i+1)+'" r:id="daily'+(i+1)+'"/>').join('')+'</sheets>');
-  book=book.replace(/<definedNames>.*?<\/definedNames>/s,'<definedNames>'+sheets.map((s,i)=>'<definedName name="_xlnm.Print_Area" localSheetId="'+i+'">\''+xlsxText(s.name)+'\'!$A$1:$W$44</definedName>').join('')+'</definedNames>');
+  book=book.replace(/<definedNames>.*?<\/definedNames>/s,'<definedNames>'+sheets.map((s,i)=>'<definedName name="_xlnm.Print_Area" localSheetId="'+i+'">\''+xlsxText(s.name)+'\'!$A$1:$W$'+s.lastRow+'</definedName>').join('')+'</definedNames>');
   book=book.replace(/<calcPr[^>]*\/>/,'<calcPr calcId="191029" fullCalcOnLoad="1" forceFullCalc="1"/>');
   let rels=dec.decode(files.get('xl/_rels/workbook.xml.rels')).replace(/<Relationship\b[^>]*Type="[^"]*\/worksheet"[^>]*\/>/g,'');
   rels=rels.replace('</Relationships>',sheets.map((_,i)=>'<Relationship Id="daily'+(i+1)+'" Type="'+docRelNs+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')+'</Relationships>');
