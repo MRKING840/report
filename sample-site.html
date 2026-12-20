@@ -620,6 +620,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
   const projectFields=mobile?
     '<h2>مشخصات پروژه</h2><div class="grid">'+
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
+    field('نام کارفرما','<input readonly data-project-profile="employer" value="'+esc(data.project.employer??'')+'">')+
     field('نام کارگاه','<input readonly data-project-profile="name" value="'+esc(data.project.name)+'">')+
     field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.id)+'">')+
     field('نام و نام خانوادگی سرپرست کارگاه','<input readonly data-project-profile="manager" value="'+esc(data.project.manager)+'">')+
