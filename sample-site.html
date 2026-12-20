@@ -294,30 +294,32 @@ function validateCatalog(value){
   if(!Array.isArray(value))throw Error('فهرست پروژه باید آرایه‌ای از پروژه‌ها باشد.');
   const ids=new Set();
   return value.map(item=>{
+    if(item?.archived!==undefined&&typeof item.archived!=='boolean')throw Error('وضعیت بایگانی پروژه معتبر نیست.');
     if(typeof item?.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(item.id)||['index','sw'].includes(item.id)||ids.has(item.id)||
       typeof item.name!=='string'||!item.name.trim()||typeof item.manager!=='string'||!item.manager.trim()){
       throw Error('نام و کد پروژه و نام سرپرست کارگاه را بررسی کنید. کد پروژه باید یکتا باشد.');
     }
     ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
 const projectCacheKey='catalog:projects:online:v1';
-async function loadProjectCatalog(db,embeddedProjects,notice){
-  const key=projectCacheKey;
+async function loadProjectCatalog(db,embeddedProjects,notice,{includeArchived=false}={}){
+  const key=projectCacheKey+(includeArchived?':all':'');
+  const visible=list=>list.filter(project=>includeArchived||project.archived!==true);
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),10000);
   let list;
   try{
-    const response=await fetch(projectService+'/projects',{cache:'no-store',signal:controller.signal});
+    const response=await fetch(projectService+'/projects'+(includeArchived?'?includeArchived=1':''),{cache:'no-store',signal:controller.signal});
     if(!response.ok)throw Error('دریافت فهرست مرکزی ممکن نشد.');
-    list=validateCatalog(await response.json());
+    list=visible(validateCatalog(await response.json()));
   }catch(e){
-    const saved=db?await dbAction(db,key).catch(()=>undefined):undefined;
+    const saved=db?((await dbAction(db,key).catch(()=>undefined))??(includeArchived?await dbAction(db,projectCacheKey).catch(()=>undefined):undefined)):undefined;
     notice('فهرست مرکزی به‌روز نشد. '+(saved?'آخرین فهرست ذخیره‌شده نمایش داده می‌شود. ':
       'اتصال اینترنت را بررسی کنید و فرم را دوباره باز کنید. ')+e.message);
-    return saved?validateCatalog(saved):[];
+    return saved?visible(validateCatalog(saved)):[];
   }finally{clearTimeout(timeout);}
   if(db)await dbAction(db,key,list).catch(()=>{});
   if(!list.length)notice('هنوز پروژه‌ای در فهرست مرکزی ثبت نشده است.');

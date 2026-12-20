@@ -26,10 +26,10 @@ function contractors(value=[]){
   names.add(name);return {name,discipline:row.discipline};
  });
 }
-function config(p){return {...p.activityCatalog,...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions})};}
-async function projects(db){
+function config(p){return {...p.activityCatalog,...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions}),...(p.archived===undefined?{}:{_archived:p.archived})};}
+async function projects(db,includeArchived=false){
  const {results}=await db.prepare("SELECT p.id,p.name,p.manager,COALESCE(a.catalog,'{}') AS catalog FROM projects p LEFT JOIN project_activities a ON a.project_id=p.id WHERE p.deleted=0 ORDER BY p.rowid").all();
- return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,...activityCatalog}=JSON.parse(value);return {...p,activityCatalog,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions})};});
+ return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,_archived,...activityCatalog}=JSON.parse(value);return {...p,activityCatalog,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions}),...(_archived===undefined?{}:{archived:_archived})};}).filter(p=>includeArchived||p.archived!==true);
 }
 async function initialize(db){
  await db.batch([
@@ -46,9 +46,10 @@ async function initialize(db){
  ]);
 }
 function valid(p){
+ if(p?.archived!==undefined&&typeof p.archived!=='boolean')throw Error('وضعیت بایگانی پروژه معتبر نیست.');
  if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
   typeof p.name!=='string'||!p.name.trim()||p.name.length>200||typeof p.manager!=='string'||!p.manager.trim()||p.manager.length>200)throw Error('مشخصات پروژه معتبر نیست.');
- return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog),contractors:contractors(p.contractors),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)})};
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog),contractors:contractors(p.contractors),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)}),...(p.archived===undefined?{}:{archived:p.archived})};
 }
 async function body(request){
  const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');
@@ -76,7 +77,7 @@ export default {
    if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=15});
    await initialize(env.DB);
    if(url.pathname==='/projects'&&request.method==='GET'){
-    return reply(await projects(env.DB));
+    return reply(await projects(env.DB,url.searchParams.get('includeArchived')==='1'));
    }
    if(url.pathname==='/login'&&request.method==='POST'){
     if(typeof env.OFFICE_PASSWORD!=='string'||env.OFFICE_PASSWORD.length<15)return reply({error:'رمز اولیهٔ دفتر هنوز در سرویس تنظیم نشده است.'},503);
@@ -116,7 +117,7 @@ export default {
    }
    const [result]=await env.DB.batch([statement,...(request.method==='DELETE'?[]:[env.DB.prepare('INSERT INTO project_activities(project_id,catalog) SELECT ?,? WHERE changes()=1 ON CONFLICT(project_id) DO UPDATE SET catalog=excluded.catalog').bind(p.id,JSON.stringify(config(p)))])]);
    if(!result.meta.changes)return reply({error:'فهرست هم‌زمان تغییر کرده یا کد تکراری است. به‌روزرسانی فهرست را بزنید و دوباره بررسی کنید.'},409);
-   return reply(await projects(env.DB));
+   return reply(await projects(env.DB,true));
   }catch(e){if(e instanceof SyntaxError||/معتبر|درخواست|اطلاعات/.test(e.message))return reply({error:e.message},400);return reply({error:'ذخیره‌سازی فعلاً پاسخ نمی‌دهد. دوباره تلاش کنید.'},503);}
  }
 };
