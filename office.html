@@ -33,8 +33,8 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <section class="project-top"><h2 id="project-list-title">پروژه‌های فعال</h2><div class="bar"><button id="show-active-projects" type="button" aria-pressed="true">پروژه‌های فعال</button><button id="show-archived-projects" type="button" class="quiet" aria-pressed="false">پروژه‌های بایگانی‌شده</button></div><p id="catalog-status" class="status" role="status"></p><div id="projects" class="projects"></div><p id="no-projects" class="status" hidden></p>
 <details><summary>ثبت و ویرایش پروژه‌ها</summary>
 <div class="bar"><button id="catalog-login" type="button" class="quiet">ورود دفتر</button><button id="catalog-logout" type="button" class="quiet" hidden>خروج دفتر</button><button id="catalog-refresh" type="button" class="quiet">به‌روزرسانی فهرست</button></div>
-<form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="ltr" required maxlength="63" pattern="[a-z0-9][a-z0-9\-]{0,62}" autocomplete="off"></label><label>نام کارگاه<input id="project-name" required maxlength="200"></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required maxlength="200"></label></div>
-<label>نام کارفرما<input id="project-employer" maxlength="200" placeholder="نام کارفرما برای سربرگ گزارش روزانه"></label>
+<form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="auto" required autocomplete="off"></label><label>نام کارگاه<input id="project-name" required></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required></label></div>
+<label>نام کارفرما<input id="project-employer" placeholder="نام کارفرما برای سربرگ گزارش روزانه"></label>
 <h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <h3>رسته‌ها و مراحل اجرایی پروژه</h3><p class="status">نام رسته‌ها را اصلاح کنید یا رسته‌ی جدید اضافه کنید. مراحل اجرایی هر رسته را در خط‌های جدا بنویسید؛ با ذخیره‌ی پروژه در موبایل به‌روز می‌شوند.</p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه پایان یافته است — انتقال به بایگانی</label><p class="status">با ذخیره‌ی این وضعیت، مشخصات، پیمانکاران و گزارش‌های پروژه باقی می‌مانند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
@@ -284,30 +284,30 @@ function photoHtml(photos,editable=false){
 }
 
 function validateEmployer(value){
-  if(typeof value!=='string'||value.length>200)throw Error('نام کارفرما معتبر نیست؛ حداکثر ۲۰۰ نویسه وارد کنید.');
+  if(typeof value!=='string')throw Error('نام کارفرما را به صورت متن وارد کنید.');
   return value.trim();
 }
 function validateProjectCode(value){
-  if(typeof value!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(value))throw Error('کد پروژه معتبر نیست؛ از حروف کوچک انگلیسی، عدد و خط تیره استفاده کنید.');
-  return value;
+  if(typeof value!=='string'||!value.trim())throw Error('کد پروژه را وارد کنید.');
+  return value.trim();
 }
 function validateDisciplines(value=disciplineOptions){
-  if(!Array.isArray(value)||!value.length||value.length>50||value.some(name=>typeof name!=='string'||!name.trim()||name.length>100||/^_|^(constructor|prototype)$/.test(name.trim())))throw Error('نام رسته معتبر نیست؛ بین ۱ تا ۵۰ رسته و حداکثر ۱۰۰ نویسه برای هر نام وارد کنید.');
+  if(!Array.isArray(value)||!value.length||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته را وارد کنید.');
   const names=value.map(name=>name.trim());if(new Set(names).size!==names.length)throw Error('نام رسته‌ها نباید تکراری باشد.');return names;
 }
 const projectDisciplines=project=>project.disciplines??disciplineOptions;
 function validateActivityCatalog(value={},allowed=disciplineOptions){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))throw Error('فهرست مراحل اجرایی پروژه معتبر نیست.');
   return Object.fromEntries(allowed.flatMap(key=>{
-    const rows=value[key]??[];
-    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ مرحله اجرایی و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
+    const rows=Object.hasOwn(value,key)?value[key]:[];
+    if(!Array.isArray(rows)||rows.some(item=>typeof item!=='string'||!item.trim()))throw Error('مراحل اجرایی را در خط‌های جدا وارد کنید.');
     const list=[...new Set(rows.map(item=>item.trim()))];
     return list.length?[[key,list]]:[];
   }));
 }
 const defaultContractRoles=['طراح','نظارت','اجرا','مدیر طرح'];
 function validateContractRoles(value=[]){
-  if(!Array.isArray(value)||value.length>100||value.some(item=>typeof item!=='string'||!item.trim()||item.length>100))throw Error('فهرست نوع قرارداد معتبر نیست؛ برای هر عنوان حداکثر ۱۰۰ نویسه وارد کنید.');
+  if(!Array.isArray(value)||value.some(item=>typeof item!=='string'||!item.trim()))throw Error('فهرست نوع قرارداد معتبر نیست.');
   return [...new Set(value.map(item=>item.trim()))];
 }
 function validateContractors(value=[],allowed=disciplineOptions){
@@ -315,7 +315,7 @@ function validateContractors(value=[],allowed=disciplineOptions){
   const names=new Set();
   return value.map(row=>{
     const name=typeof row?.name==='string'?row.name.trim():'';
-    if(!name||name.length>200||names.has(name)||!allowed.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
+    if(!name||names.has(name)||!allowed.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
     names.add(name);return {name,discipline:row.discipline};
   });
 }
@@ -502,7 +502,7 @@ function textInput(id,value,type,disabled=false){
   return '<input data-field="'+id+'" '+(type==='time'?'type="time"':numeric?'data-numeric="'+type+'" inputmode="'+mode+'" dir="ltr"':'')+
     (disabled?' disabled':'')+' value="'+esc(value)+'">';
 }
-const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
+const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option value="'+esc(x)+'"'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
 const field=(label,control)=>'<label>'+label+control+'</label>';
 function temperatureField(id,label,value){
   return '<div class="temperature-field">'+field(label,textInput(id,value,'temperature'))+'<button type="button" class="quiet" data-temperature-sign="'+id+'" aria-label="تغییر علامت '+label+'">− / +</button></div>';
@@ -571,7 +571,7 @@ function contractorRoster(data){
   }).join('')+'</details><datalist id="labor-contractor-names">'+rows.map(item=>'<option value="'+esc(item.name)+'"></option>').join('')+'</datalist>';
 }
 const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
-const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
+const activitySubOptions=(data,row)=>Object.hasOwn(data.project.activityCatalog??{},row.discipline)?data.project.activityCatalog[row.discipline]:[];
 function subActivityControl(data,row){
   const options=activitySubOptions(data,row);
   return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">مرحله اجرایی در دفتر تعریف نشده است</option></select>';
@@ -648,7 +648,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
     field('نام کارفرما','<input readonly data-project-profile="employer" value="'+esc(data.project.employer??'')+'">')+
     field('نام کارگاه','<input readonly data-project-profile="name" value="'+esc(data.project.name)+'">')+
-    field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.code??data.project.id)+'">')+
+    field('کد پروژه','<input readonly dir="auto" data-project-profile="id" value="'+esc(data.project.code??data.project.id)+'">')+
     field('نام و نام خانوادگی سرپرست کارگاه','<input readonly data-project-profile="manager" value="'+esc(data.project.manager)+'">')+
     '</div>':'';
   const weatherFields=mobile?
@@ -1480,7 +1480,9 @@ const disciplineEditors=()=>[...by('project-activities').children];
 const editedDisciplines=()=>validateDisciplines(disciplineEditors().map(row=>row.querySelector('[data-discipline-name]').value));
 function refreshDisciplineNames(){
  const rows=disciplineEditors();for(const row of rows)row.querySelector('input').setCustomValidity('');
- let names;try{names=editedDisciplines();}catch(e){for(const row of rows)row.querySelector('input').setCustomValidity(e.message);return;}
+ const names=rows.map(row=>row.querySelector('input').value.trim());
+ rows.forEach((row,i)=>row.querySelector('input').setCustomValidity(!names[i]?'نام رسته را وارد کنید.':names.filter(name=>name===names[i]).length>1?'نام رسته‌ها نباید تکراری باشد.':''));
+ if(rows.some(row=>!row.querySelector('input').validity.valid))return;
  const renamed=new Map(rows.map((row,i)=>[row.dataset.lastDisciplineName,names[i]]));
  rows.forEach((row,i)=>{row.dataset.lastDisciplineName=names[i];row.querySelector('textarea').dataset.projectActivities=names[i];});
  for(const select of by('project-contractors').querySelectorAll('[data-contractor-discipline]')){
@@ -1489,17 +1491,17 @@ function refreshDisciplineNames(){
 }
 function addProjectDiscipline(name='',activities=[]){
  const row=document.createElement('div');row.className='discipline-editor';row.dataset.lastDisciplineName=name;
- row.innerHTML='<label>نام رسته<input data-discipline-name required maxlength="100" value="'+esc(name)+'"></label><label>مراحل اجرایی<textarea data-project-activities="'+esc(name)+'" rows="4">'+esc(activities.join('\n'))+'</textarea></label>';
+ row.innerHTML='<label>نام رسته<input data-discipline-name required value="'+esc(name)+'"></label><label>مراحل اجرایی<textarea data-project-activities="'+esc(name)+'" rows="4">'+esc(activities.join('\n'))+'</textarea></label>';
  row.querySelector('input').oninput=refreshDisciplineNames;by('project-activities').append(row);return row;
 }
 function showProjectDisciplines(project={}){
- by('project-activities').replaceChildren();for(const name of projectDisciplines(project))addProjectDiscipline(name,project.activityCatalog?.[name]??[]);
+ by('project-activities').replaceChildren();for(const name of projectDisciplines(project))addProjectDiscipline(name,Object.hasOwn(project.activityCatalog??{},name)?project.activityCatalog[name]:[]);
 }
 showProjectDisciplines();
 by('add-project-discipline').onclick=()=>addProjectDiscipline().querySelector('input').focus();
 function addProjectContractor(row={}){
  const element=document.createElement('div');element.className='row';
- element.innerHTML='<label>نام پیمانکار<input data-contractor-name maxlength="200" required value="'+esc(row.name??'')+'"></label><label>رسته<select data-contractor-discipline required><option value="">انتخاب کنید</option>'+editedDisciplines().map(name=>'<option'+(name===row.discipline?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><div><button type="button" class="quiet">حذف ردیف پیمانکار</button></div>';
+ element.innerHTML='<label>نام پیمانکار<input data-contractor-name required value="'+esc(row.name??'')+'"></label><label>رسته<select data-contractor-discipline required><option value="">انتخاب کنید</option>'+editedDisciplines().map(name=>'<option value="'+esc(name)+'"'+(name===row.discipline?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><div><button type="button" class="quiet">حذف ردیف پیمانکار</button></div>';
  element.querySelector('button').onclick=()=>element.remove();by('project-contractors').append(element);
 }
 by('add-project-contractor').onclick=()=>{try{addProjectContractor();}catch(e){status(e.message,true);}};
@@ -1585,7 +1587,8 @@ by('project-form').onsubmit=e=>{
   const activityCatalog=validateActivityCatalog(Object.fromEntries(disciplineEditors().map(row=>[row.querySelector('input').value.trim(),row.querySelector('textarea').value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean)])),disciplines);
   const contractors=validateContractors([...by('project-contractors').children].map(row=>({name:row.querySelector('[data-contractor-name]').value,discipline:row.querySelector('[data-contractor-discipline]').value})),disciplines);
   const code=by('project-id').value.trim();
-  const project={...editingExpected,id:editingExpected?.id??code,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,contractors,archived:by('project-archived').checked};
+  const id=editingExpected?.id||editingProjectId||(/^[a-z0-9][a-z0-9-]{0,62}$/.test(code)&&!['index','sw'].includes(code)&&!centralProjects.has(code)?code:'project-'+crypto.randomUUID());editingProjectId=id;
+  const project={...editingExpected,id,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,contractors,archived:by('project-archived').checked};
   validateCatalog([...centralProjects.values()].filter(item=>item.id!==project.id).concat(project));await saveCentralProject(project);
  });
 };

@@ -271,30 +271,30 @@ function photoHtml(photos,editable=false){
 }
 
 function validateEmployer(value){
-  if(typeof value!=='string'||value.length>200)throw Error('نام کارفرما معتبر نیست؛ حداکثر ۲۰۰ نویسه وارد کنید.');
+  if(typeof value!=='string')throw Error('نام کارفرما را به صورت متن وارد کنید.');
   return value.trim();
 }
 function validateProjectCode(value){
-  if(typeof value!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(value))throw Error('کد پروژه معتبر نیست؛ از حروف کوچک انگلیسی، عدد و خط تیره استفاده کنید.');
-  return value;
+  if(typeof value!=='string'||!value.trim())throw Error('کد پروژه را وارد کنید.');
+  return value.trim();
 }
 function validateDisciplines(value=disciplineOptions){
-  if(!Array.isArray(value)||!value.length||value.length>50||value.some(name=>typeof name!=='string'||!name.trim()||name.length>100||/^_|^(constructor|prototype)$/.test(name.trim())))throw Error('نام رسته معتبر نیست؛ بین ۱ تا ۵۰ رسته و حداکثر ۱۰۰ نویسه برای هر نام وارد کنید.');
+  if(!Array.isArray(value)||!value.length||value.some(name=>typeof name!=='string'||!name.trim()))throw Error('نام رسته را وارد کنید.');
   const names=value.map(name=>name.trim());if(new Set(names).size!==names.length)throw Error('نام رسته‌ها نباید تکراری باشد.');return names;
 }
 const projectDisciplines=project=>project.disciplines??disciplineOptions;
 function validateActivityCatalog(value={},allowed=disciplineOptions){
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!allowed.includes(key)))throw Error('فهرست مراحل اجرایی پروژه معتبر نیست.');
   return Object.fromEntries(allowed.flatMap(key=>{
-    const rows=value[key]??[];
-    if(!Array.isArray(rows)||rows.length>100||rows.some(item=>typeof item!=='string'||!item.trim()||item.length>200))throw Error('برای هر رسته حداکثر ۱۰۰ مرحله اجرایی و برای هر عنوان حداکثر ۲۰۰ نویسه وارد کنید.');
+    const rows=Object.hasOwn(value,key)?value[key]:[];
+    if(!Array.isArray(rows)||rows.some(item=>typeof item!=='string'||!item.trim()))throw Error('مراحل اجرایی را در خط‌های جدا وارد کنید.');
     const list=[...new Set(rows.map(item=>item.trim()))];
     return list.length?[[key,list]]:[];
   }));
 }
 const defaultContractRoles=['طراح','نظارت','اجرا','مدیر طرح'];
 function validateContractRoles(value=[]){
-  if(!Array.isArray(value)||value.length>100||value.some(item=>typeof item!=='string'||!item.trim()||item.length>100))throw Error('فهرست نوع قرارداد معتبر نیست؛ برای هر عنوان حداکثر ۱۰۰ نویسه وارد کنید.');
+  if(!Array.isArray(value)||value.some(item=>typeof item!=='string'||!item.trim()))throw Error('فهرست نوع قرارداد معتبر نیست.');
   return [...new Set(value.map(item=>item.trim()))];
 }
 function validateContractors(value=[],allowed=disciplineOptions){
@@ -302,7 +302,7 @@ function validateContractors(value=[],allowed=disciplineOptions){
   const names=new Set();
   return value.map(row=>{
     const name=typeof row?.name==='string'?row.name.trim():'';
-    if(!name||name.length>200||names.has(name)||!allowed.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
+    if(!name||names.has(name)||!allowed.includes(row.discipline))throw Error('نام و رستهٔ پیمانکار را کامل کنید؛ نام پیمانکار نباید تکراری باشد.');
     names.add(name);return {name,discipline:row.discipline};
   });
 }
@@ -489,7 +489,7 @@ function textInput(id,value,type,disabled=false){
   return '<input data-field="'+id+'" '+(type==='time'?'type="time"':numeric?'data-numeric="'+type+'" inputmode="'+mode+'" dir="ltr"':'')+
     (disabled?' disabled':'')+' value="'+esc(value)+'">';
 }
-const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
+const choose=(id,value,options,blank=true)=>'<select data-field="'+id+'">'+(blank?'<option value="">انتخاب کنید</option>':'')+(value&&!options.includes(value)?'<option selected disabled>'+esc(value)+'</option>':'')+options.map(x=>'<option value="'+esc(x)+'"'+(x===value?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select>';
 const field=(label,control)=>'<label>'+label+control+'</label>';
 function temperatureField(id,label,value){
   return '<div class="temperature-field">'+field(label,textInput(id,value,'temperature'))+'<button type="button" class="quiet" data-temperature-sign="'+id+'" aria-label="تغییر علامت '+label+'">− / +</button></div>';
@@ -558,7 +558,7 @@ function contractorRoster(data){
   }).join('')+'</details><datalist id="labor-contractor-names">'+rows.map(item=>'<option value="'+esc(item.name)+'"></option>').join('')+'</datalist>';
 }
 const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
-const activitySubOptions=(data,row)=>data.project.activityCatalog?.[row.discipline]??[];
+const activitySubOptions=(data,row)=>Object.hasOwn(data.project.activityCatalog??{},row.discipline)?data.project.activityCatalog[row.discipline]:[];
 function subActivityControl(data,row){
   const options=activitySubOptions(data,row);
   return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">مرحله اجرایی در دفتر تعریف نشده است</option></select>';
@@ -635,7 +635,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     field('انتخاب پروژه','<select data-project-select required'+(projectList.length?'':' disabled')+'><option value="">انتخاب کنید</option>'+projectOptions+'</select>')+
     field('نام کارفرما','<input readonly data-project-profile="employer" value="'+esc(data.project.employer??'')+'">')+
     field('نام کارگاه','<input readonly data-project-profile="name" value="'+esc(data.project.name)+'">')+
-    field('کد پروژه','<input readonly dir="ltr" data-project-profile="id" value="'+esc(data.project.code??data.project.id)+'">')+
+    field('کد پروژه','<input readonly dir="auto" data-project-profile="id" value="'+esc(data.project.code??data.project.id)+'">')+
     field('نام و نام خانوادگی سرپرست کارگاه','<input readonly data-project-profile="manager" value="'+esc(data.project.manager)+'">')+
     '</div>':'';
   const weatherFields=mobile?
