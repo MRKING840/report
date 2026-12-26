@@ -1258,13 +1258,37 @@ function dailyCenteredStyles(files){
   const addedFonts=[],boldFonts=new Map(),boldStyles=new Map();
   const borderBlock=/<borders\b[^>]*>([\s\S]*?)<\/borders>/.exec(styles);
   const borders=borderBlock[1].match(/<border\b[^>]*\/>|<border\b[^>]*>[\s\S]*?<\/border>/g),addedBorders=[],blankBorders=new Map();
-  const singleLineStyles=new Map();
+  const singleLineStyles=new Map(),rowBorders=new Map(),namedStyles=new Map(),namedFonts=new Map();
   return {
+    nazanin(old){
+      if(namedStyles.has(old))return namedStyles.get(old);
+      let xf=originals[old]??added[old-originals.length];if(!xf)return old;
+      const fontId=Number(/\bfontId="(\d+)"/.exec(xf)?.[1]??0);
+      if(!namedFonts.has(fontId)){
+        let font=fonts[fontId]??addedFonts[fontId-fonts.length];
+        if(!font)return old;
+        font=font.replace(/<scheme\b[^>]*\/>/g,'').replace(/<name\b[^>]*\/>/,'<name val="B Nazanin"/>');
+        namedFonts.set(fontId,fonts.length+addedFonts.length);addedFonts.push(font);
+      }
+      xf=xf.replace(/\bfontId="\d+"/,'fontId="'+namedFonts.get(fontId)+'"').replace(/\s+applyFont="[^"]*"/g,'').replace('<xf','<xf applyFont="1"');
+      const id=originals.length+added.length;added.push(xf);namedStyles.set(old,id);return id;
+    },
+    horizontalBorder(old,left,right){
+      const key=old+':'+left+':'+right;if(rowBorders.has(key))return rowBorders.get(key);
+      let xf=originals[old];if(!xf)return old;
+      const border=Number(/\bborderId="(\d+)"/.exec(xf)?.[1]??0);
+      let definition=borders[border]??borders[0];
+      if(!left)definition=definition.replace(/<left\b[^>]*\/>|<left\b[^>]*>[\s\S]*?<\/left>/,'<left/>');
+      if(!right)definition=definition.replace(/<right\b[^>]*\/>|<right\b[^>]*>[\s\S]*?<\/right>/,'<right/>');
+      const id=borders.length+addedBorders.length;addedBorders.push(definition);
+      xf=xf.replace(/\bborderId="\d+"/,'borderId="'+id+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
+      const result=originals.length+added.length;added.push(xf);rowBorders.set(key,result);return result;
+    },
     blankStatus(old,edge=false){
       const key=old+':'+edge;if(blankBorders.has(key))return blankBorders.get(key);
       let xf=originals[old];if(!xf)return old;
-      const borderId=edge?borders.length:0;
-      if(edge&&!addedBorders.length)addedBorders.push('<border><left/><right style="thin"><color auto="1"/></right><top/><bottom/><diagonal/></border>');
+      const borderId=edge?borders.length+addedBorders.length:0;
+      if(edge)addedBorders.push('<border><left/><right style="thin"><color auto="1"/></right><top/><bottom/><diagonal/></border>');
       xf=xf.replace(/\bborderId="\d+"/,'borderId="'+borderId+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
       const id=originals.length+added.length;added.push(xf);blankBorders.set(key,id);return id;
     },
@@ -1302,7 +1326,7 @@ function dailyCenteredStyles(files){
     save(){
       const nextStyles=styles.replace(block[0],()=>block[0].replace(/count="\d+"/,'count="'+(originals.length+added.length)+'"').replace('</cellXfs>',added.join('')+'</cellXfs>'));
       const withFonts=nextStyles.replace(fontBlock[0],()=>fontBlock[0].replace(/count="\d+"/,'count="'+(fonts.length+addedFonts.length)+'"').replace('</fonts>',addedFonts.join('')+'</fonts>'));
-      files.set('xl/styles.xml',enc.encode(withFonts.replace(borderBlock[0],()=>borderBlock[0].replace(/count="\d+"/,'count="'+(borders.length+addedBorders.length)+'"').replace('</borders>',addedBorders.join('')+'</borders>'))));
+      files.set('xl/styles.xml',enc.encode(withFonts.replace(borderBlock[0],()=>borderBlock[0].replace(/count="\d+"/,'count="'+(borders.length+addedBorders.length)+'"').replace('</borders>',addedBorders.join('')+'</borders>')).replace(/<scheme\b[^>]*\/>/g,'')));
     }
   };
 }
@@ -1384,10 +1408,10 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
     ...['C6','E6','R6','B24','K24'].map(layout.address)
   ]);
   xml=xml.replace(/<c\b([^>]*)>/g,(tag,attrs)=>{
-    const ref=/\br="([^"]+)"/.exec(attrs)?.[1],blankStatus=['فعال','کاری'].includes(r.status)&&/^[QRSTUVW]5$/.test(ref??'');
-    if(!centeredCells.has(ref)&&ref!=='S1'&&!blankStatus)return tag;
-    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=blankStatus?centerStyles.blankStatus(old,ref==='Q5'):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
-    return tag.replace(/\s+s="[^"]*"/,'').replace(/>$/,' s="'+id+'">');
+    const ref=/\br="([^"]+)"/.exec(attrs)?.[1],blankStatus=['فعال','کاری'].includes(r.status)&&/^[QRSTUVW]5$/.test(ref??''),weatherRow=/^[A-W]4$/.test(ref??'');
+    if(!centeredCells.has(ref)&&ref!=='S1'&&!blankStatus&&!weatherRow)return tag;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,ref==='A4',ref==='W4'):blankStatus?centerStyles.blankStatus(old,ref==='Q5'):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
+    return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
   const numbers=new Map(),heights=new Map();
   const setAt=(address,value)=>{
@@ -1491,6 +1515,12 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
     if(!dataCells.has(ref)||!/<v\b[^>]*>[^<]+<\/v>|<t\b[^>]*>[\s\S]+?<\/t>/.test(body))return match;
     const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.boldId(old);
     return '<c'+attrs.replace(/\s+s="[^"]*"/,'')+' s="'+id+'">'+body+'</c>';
+  });
+  const noteRows=new Set(layout.notes);
+  xml=xml.replace(/<c\b([^>]*?)>/g,(tag,attrs)=>{
+    const ref=/\br="[A-Z]+(\d+)"/.exec(attrs);if(!ref||!noteRows.has(Number(ref[1])))return tag;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.nazanin(old);
+    return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
   // Fill the printable A4 portrait height at the form's width, rather than leave a blank lower half.
   const width=[...source.matchAll(/<col\b[^>]*min="(\d+)"[^>]*max="(\d+)"[^>]*width="([^"]+)"/g)].reduce((sum,m)=>sum+(+m[2]-+m[1]+1)*Math.floor(+m[3]*7+5)*.75,0);
