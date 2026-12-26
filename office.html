@@ -39,14 +39,14 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <h3>رسته‌ها و مراحل اجرایی پروژه</h3><p class="status">نام رسته‌ها را اصلاح کنید یا رسته‌ی جدید اضافه کنید. مراحل اجرایی هر رسته را در خط‌های جدا بنویسید؛ با ذخیره‌ی پروژه در موبایل به‌روز می‌شوند.</p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه تمام شده است</label><p class="status">با ذخیره، پروژه به فهرست پروژه‌های تمام‌شده منتقل می‌شود و مشخصات و گزارش‌ها حفظ می‌شوند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
-<div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button></div></form>
+<div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="remove-project" type="button" class="quiet">حذف پروژه</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
 </details>
 <dialog id="office-login"><form id="office-login-form"><h2>ورود دفتر</h2><label>رمز دفتر<input id="office-password" type="password" required autocomplete="current-password" maxlength="256"></label><p id="login-status" class="status" role="status"></p><div class="bar"><button type="submit" id="login-submit">ورود</button><button type="button" id="login-cancel" class="quiet">انصراف</button></div></form></dialog>
 </section>
 <div class="desk">
 <aside>
-<section><h2>دریافت گزارش</h2><p id="folder-status" class="status"></p><div class="bar"><button id="archive-root" type="button" class="quiet">انتخاب پوشه‌ی اصلی بایگانی</button><button id="archive-resume" type="button" hidden>فعال‌کردن دسترسی پوشه</button></div><label>انتخاب ZIP گزارش سرپرست<input id="import" type="file" accept=".zip,application/zip" multiple></label>
+<section><h2>دریافت گزارش</h2><p id="folder-status" class="status"></p><div class="bar"><button id="archive-root" type="button" class="quiet">انتخاب پوشه‌ی اصلی بایگانی</button><button id="archive-resume" type="button" hidden>فعال‌کردن دسترسی پوشه</button></div><label>انتخاب PDF یا ZIP گزارش سرپرست<input id="import" type="file" accept=".zip,.pdf,application/zip,application/pdf" multiple></label>
 <details><summary>پشتیبان بایگانی</summary><div class="bar"><button id="backup" type="button" class="quiet">دانلود پشتیبان</button><button id="folder" type="button" class="quiet" hidden>ذخیره در پوشه</button></div><label>بازیابی ZIP پشتیبان<input id="restore" type="file" accept=".zip,application/zip"></label></details>
 </section>
 </aside>
@@ -244,6 +244,15 @@ async function makeReport(data,photos){
   return zip(files);
 }
 async function readReport(file){
+  if((await file.slice(0,5).text())==='%PDF-'){
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    const text=new TextDecoder('windows-1252').decode(bytes);
+    const match=/\/Type \/EmbeddedFile \/Subtype \/application#2Fzip \/Length (\d+) >>\nstream\n/.exec(text);
+    if(!match)throw Error('این PDF دادهٔ گزارش قابل ورود به دفتر ندارد.');
+    const start=match.index+match[0].length,length=Number(match[1]);
+    if(!Number.isSafeInteger(length)||start+length>bytes.length)throw Error('پیوست گزارش معتبر نیست.');
+    file=new Blob([bytes.slice(start,start+length)],{type:'application/zip'});
+  }
   const entries=await unzip(file), raw=jsonEntry(entries,'report.json'), data=report(raw);
   if(!Array.isArray(raw.photos)) throw Error('فهرست عکس‌ها نامعتبر است.');
   const used=new Set();
@@ -1568,6 +1577,12 @@ by('catalog-logout').onclick=async()=>{
  status('از بخش ویرایش پروژه‌ها خارج شدید.');
 };
 by('catalog-refresh').onclick=()=>action(refreshCentralProjects);
+by('remove-project').onclick=()=>{
+ const project=centralProjects.get(editingProjectId);
+ if(!project){status('ابتدا یک پروژهٔ ثبت‌شده را انتخاب کنید.',true);return;}
+ if(!confirm('پروژهٔ «'+project.name+'» از فهرست مشترک دفتر و موبایل حذف شود؟ گزارش‌های بایگانی محلی دفتر باقی می‌مانند.'))return;
+ action(()=>saveCentralProject(project,true));
+};
 by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();showProjectDisciplines();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('project-id').focus();};
 async function saveCentralProject(project,remove=false){
  await requestOfficeLogin();
@@ -1584,7 +1599,7 @@ async function saveCentralProject(project,remove=false){
  if(db)await dbAction(db,projectCacheKey+':all',projects).catch(()=>{});
  projectId=remove?'':project.id;projectView=project.archived?'archived':'active';editingProjectId=undefined;show();
  by('catalog-status').textContent='فهرست آنلاین پروژه‌ها به‌روز است.';
- status(project.archived?'پروژه به فهرست تمام‌شده‌ها منتقل شد؛ مشخصات و گزارش‌ها باقی هستند.':'پروژه در فهرست فعال ذخیره شد؛ دفتر و موبایل به‌روز می‌شوند.');
+ status(remove?'پروژه از فهرست مشترک حذف شد؛ گزارش‌های محلی دفتر حفظ شدند.':project.archived?'پروژه به فهرست تمام‌شده‌ها منتقل شد؛ مشخصات و گزارش‌ها باقی هستند.':'پروژه در فهرست فعال ذخیره شد؛ دفتر و موبایل به‌روز می‌شوند.');
 }
 by('project-form').onsubmit=e=>{
  e.preventDefault();
@@ -1644,7 +1659,8 @@ async function writeArchiveFile(folder,name,blob){
 async function writeOriginal(folder,report,original){
   const hash=await crypto.subtle.digest('SHA-256',await original.blob.arrayBuffer());
   const revision=Array.from(new Uint8Array(hash).slice(0,12),byte=>byte.toString(16).padStart(2,'0')).join('');
-  await writeArchiveFile(folder,'گزارش سرپرست_'+revision+'.zip',original.blob);
+  const extension=(await original.blob.slice(0,5).text())==='%PDF-'?'.pdf':'.zip';
+  await writeArchiveFile(folder,'گزارش سرپرست_'+revision+extension,original.blob);
   if(!report.photos.length)return;
   const photos=await folder.getDirectoryHandle('عکس‌ها',{create:true});
   for(const [i,p] of report.photos.entries()){
