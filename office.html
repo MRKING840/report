@@ -1420,6 +1420,7 @@ const by=id=>document.getElementById(id);
 let db, records=[], active='', projectId='', projectView='active', busy=false, directory;
 const profiles=new Map();
 let centralProjects=new Map();
+let removedProjectIds=new Set();
 const current=()=>records.find(x=>reportKey(x.data)===active);
 function assignReportNumbers(entries){
   const projects=new Map();
@@ -1468,7 +1469,8 @@ async function action(fn){
 function list(){
   // The shared catalog owns the project list. Archived report files remain available
   // in storage even when their project is removed from the catalog.
-  const allProjects=new Map(centralProjects);
+  const allProjects=new Map(records.filter(x=>!removedProjectIds.has(x.data.project.id)).map(x=>[x.data.project.id,x.data.project]));
+  for(const [id,p] of centralProjects)allProjects.set(id,p);
   const archived=projectView==='archived',projects=new Map([...allProjects].filter(([,p])=>(p.archived===true)===archived).map(([id,p])=>[id,p.name]));
   by('project-list-title').textContent=archived?'پروژه‌های تمام‌شده':'پروژه‌های فعال';
   for(const [id,selected] of [['show-active-projects',!archived],['show-archived-projects',archived]]){by(id).classList.toggle('quiet',!selected);by(id).setAttribute('aria-pressed',String(selected));}
@@ -1619,7 +1621,9 @@ async function saveCentralProject(project,remove=false){
  }
  const projects=validateCatalog(data);
  centralProjects=new Map(projects.map(p=>[p.id,p]));profiles.delete(project.id);
+ if(remove)removedProjectIds.add(project.id);else removedProjectIds.delete(project.id);
  projectId=remove?'':project.id;projectView=project.archived?'archived':'active';editingProjectId=undefined;show();
+ if(db)await dbAction(db,'removed-project-ids',[...removedProjectIds]).catch(()=>{});
  if(db)await dbAction(db,projectCacheKey+':all',projects).catch(()=>{});
  by('catalog-status').textContent='فهرست آنلاین پروژه‌ها به‌روز است.';
  status(remove?'پروژه از فهرست مشترک حذف شد؛ گزارش‌های محلی دفتر حفظ شدند.':project.archived?'پروژه به فهرست تمام‌شده‌ها منتقل شد؛ مشخصات و گزارش‌ها باقی هستند.':'پروژه در فهرست فعال ذخیره شد؛ دفتر و موبایل به‌روز می‌شوند.');
@@ -1900,6 +1904,10 @@ async function syncOfficeCatalog(){
     if(!response.ok)return;
     const projects=validateCatalog(await response.json());
     if(busy||JSON.stringify([...centralProjects.values()])===JSON.stringify(projects))return;
+    const ids=new Set(projects.map(p=>p.id));
+    for(const id of centralProjects.keys())if(!ids.has(id))removedProjectIds.add(id);
+    for(const id of ids)removedProjectIds.delete(id);
+    if(db)await dbAction(db,'removed-project-ids',[...removedProjectIds]).catch(()=>{});
     centralProjects=new Map(projects.map(p=>[p.id,p]));
     show();
     if(db)await dbAction(db,projectCacheKey+':all',projects).catch(()=>{});
@@ -1912,6 +1920,10 @@ setInterval(syncOfficeCatalog,15000);
 (async()=>{
   try{
     db=await database('office');records=await storedReports();await commit(records);
+    removedProjectIds=new Set((await dbAction(db,'removed-project-ids'))??[]);
+    const previousCatalog=(await dbAction(db,projectCacheKey+':all'))??[];
+    for(const p of previousCatalog)if(!removedProjectIds.has(p.id))removedProjectIds.delete(p.id);
+    centralProjects=new Map(previousCatalog.map(p=>[p.id,p]));
     for(const p of (await dbAction(db,'projects'))??[])profiles.set(p.id,p);
     directory=await dbAction(db,'directory');
   }
@@ -1922,6 +1934,12 @@ setInterval(syncOfficeCatalog,15000);
   }
   try{
     const projects=await loadProjectCatalog(db,configuredProjects,message=>{by('catalog-status').textContent=message;},{includeArchived:true});
+    if(!by('catalog-status').textContent.includes('به‌روز نشد')){
+      const ids=new Set(projects.map(p=>p.id));
+      for(const id of centralProjects.keys())if(!ids.has(id))removedProjectIds.add(id);
+      for(const id of ids)removedProjectIds.delete(id);
+      if(db)await dbAction(db,'removed-project-ids',[...removedProjectIds]).catch(()=>{});
+    }
     centralProjects=new Map(projects.map(project=>[project.id,project]));
   }catch(e){by('catalog-status').textContent='فهرست مرکزی پروژه‌ها بارگیری نشد. '+e.message;}
   await folderLabel();show();by('workspace').hidden=false;
