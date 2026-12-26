@@ -1870,7 +1870,7 @@ by('download').onclick=async()=>{
   if(!cachedFile)await prepareZip(reportData());
   if(version!==revision||!cachedFile)return;
   download(cachedFile,cachedFile.name);
-  by('zip-status').textContent='دانلود فایل ZIP شروع شد.';
+  by('zip-status').textContent='دانلود PDF گزارش شروع شد.';
 };
 async function shareReportFile(button,file,status,failure){
   if(!file)return;
