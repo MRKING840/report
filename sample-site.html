@@ -1252,11 +1252,31 @@ let dailyTemplateParts;
 const dailyNumber=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
 const companyContractCaption=project=>'کارفرما: '+String(project.employer??'').replace(/^کارفرما\s*[:：]\s*/,'');
 function dailyCenteredStyles(files){
-  const styles=dec.decode(files.get('xl/styles.xml')),block=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles);
+  const styles=dec.decode(files.get('xl/styles.xml')).replace(/(<fgColor\b[^>]*\btheme="0"[^>]*\btint=")-0\.14999847407452621(")/g,'$1-0.05$2'),block=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles);
   const originals=block[1].match(/<xf\b[^>]*\/>|<xf\b[^>]*>[\s\S]*?<\/xf>/g),added=[],mapped=new Map();
   const fontBlock=/<fonts\b[^>]*>([\s\S]*?)<\/fonts>/.exec(styles),fonts=fontBlock[1].match(/<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>/g);
   const addedFonts=[],boldFonts=new Map(),boldStyles=new Map();
+  const borderBlock=/<borders\b[^>]*>([\s\S]*?)<\/borders>/.exec(styles);
+  const borders=borderBlock[1].match(/<border\b[^>]*\/>|<border\b[^>]*>[\s\S]*?<\/border>/g),addedBorders=[],blankBorders=new Map();
+  const singleLineStyles=new Map();
   return {
+    blankStatus(old,edge=false){
+      const key=old+':'+edge;if(blankBorders.has(key))return blankBorders.get(key);
+      let xf=originals[old];if(!xf)return old;
+      const borderId=edge?borders.length:0;
+      if(edge&&!addedBorders.length)addedBorders.push('<border><left/><right style="thin"><color auto="1"/></right><top/><bottom/><diagonal/></border>');
+      xf=xf.replace(/\bborderId="\d+"/,'borderId="'+borderId+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
+      const id=originals.length+added.length;added.push(xf);blankBorders.set(key,id);return id;
+    },
+    singleLine(old){
+      if(singleLineStyles.has(old))return singleLineStyles.get(old);
+      let xf=originals[old];if(!xf)throw Error('قالب شماره گزارش نامعتبر است.');
+      const alignment='<alignment horizontal="center" vertical="bottom" shrinkToFit="1" wrapText="0" readingOrder="2"/>';
+      xf=xf.replace(/<alignment\b[^>]*\/>/g,'');
+      xf=xf.endsWith('/>')?xf.slice(0,-2)+'>'+alignment+'</xf>':xf.replace('</xf>',alignment+'</xf>');
+      xf=xf.replace(/^<xf\b([^>]*)>/,(_,attrs)=>'<xf'+attrs.replace(/\s+applyAlignment="[^"]*"/g,'')+' applyAlignment="1">');
+      const id=originals.length+added.length;added.push(xf);singleLineStyles.set(old,id);return id;
+    },
     id(old){
       if(mapped.has(old))return mapped.get(old);
       let xf=originals[old];if(!xf)throw Error('قالب خانهٔ گزارش نامعتبر است.');
@@ -1281,7 +1301,8 @@ function dailyCenteredStyles(files){
     },
     save(){
       const nextStyles=styles.replace(block[0],()=>block[0].replace(/count="\d+"/,'count="'+(originals.length+added.length)+'"').replace('</cellXfs>',added.join('')+'</cellXfs>'));
-      files.set('xl/styles.xml',enc.encode(nextStyles.replace(fontBlock[0],()=>fontBlock[0].replace(/count="\d+"/,'count="'+(fonts.length+addedFonts.length)+'"').replace('</fonts>',addedFonts.join('')+'</fonts>'))));
+      const withFonts=nextStyles.replace(fontBlock[0],()=>fontBlock[0].replace(/count="\d+"/,'count="'+(fonts.length+addedFonts.length)+'"').replace('</fonts>',addedFonts.join('')+'</fonts>'));
+      files.set('xl/styles.xml',enc.encode(withFonts.replace(borderBlock[0],()=>borderBlock[0].replace(/count="\d+"/,'count="'+(borders.length+addedBorders.length)+'"').replace('</borders>',addedBorders.join('')+'</borders>'))));
     }
   };
 }
@@ -1358,13 +1379,14 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   const layout=dailyFormLayout(source,r,resources,notes,pageOptions.page>0?15:8);
   let xml=layout.xml;
   const centeredCells=new Set([
-    ...layout.activities.map(n=>'C'+n),...layout.people.map(n=>'R'+n),
+    ...layout.activities.flatMap(n=>['C'+n,'E'+n]),...layout.people.map(n=>'R'+n),
     ...layout.equipment.map(n=>'B'+n),...layout.materials.map(n=>'K'+n),
-    ...['C6','R6','B24','K24'].map(layout.address)
+    ...['C6','E6','R6','B24','K24'].map(layout.address)
   ]);
   xml=xml.replace(/<c\b([^>]*)>/g,(tag,attrs)=>{
-    const ref=/\br="([^"]+)"/.exec(attrs)?.[1];if(!centeredCells.has(ref))return tag;
-    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.id(old);
+    const ref=/\br="([^"]+)"/.exec(attrs)?.[1],blankStatus=['فعال','کاری'].includes(r.status)&&/^[QRSTUVW]5$/.test(ref??'');
+    if(!centeredCells.has(ref)&&ref!=='S1'&&!blankStatus)return tag;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=blankStatus?centerStyles.blankStatus(old,ref==='Q5'):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
     return tag.replace(/\s+s="[^"]*"/,'').replace(/>$/,' s="'+id+'">');
   });
   const numbers=new Map(),heights=new Map();
@@ -1395,7 +1417,7 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   set('F1','گزارش کار روزانه کارگاهی'+(pageOptions.count>1?' — برگه '+(pageOptions.page+1)+' از '+pageOptions.count:''));
   set('F2','پروژه: '+r.project.name);set('F3',companyContractCaption(r.project));
   height(3,Math.max(27,Math.ceil(companyContractCaption(r.project).length/65)*18));
-  set('S1','شماره گزارش: '+(r.project.code??r.project.id)+'-'+pageOptions.reportNumber);height(1,Math.max(28,Math.ceil(((r.project.code??r.project.id).length+22)/40)*18));
+  set('S1','شماره گزارش: '+(r.project.code??r.project.id)+'-'+pageOptions.reportNumber);height(1,28);
   set('S2','روز و تاریخ: '+weekday(r.date)+' '+persianDate(r.date));
   set('S3',f.workStart&&f.workEnd?'ساعت کاری: '+f.workStart+' تا '+f.workEnd:'ساعت کاری: ثبت نشده');
   const weather=['صاف','ابری','بارانی','طوفانی','برفی','یخبندان'];
@@ -1436,7 +1458,7 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   set('C37','موانع و مشکلات، درخواست‌ها، توقف کار و بازدیدها');
   const noteLine=pageOptions.page>0?14:16;
   notes.forEach(({type,text},i)=>{const n=layout.notes[i];setAt('A'+n,(pageOptions.noteOffset??0)+i+1);setAt('B'+n,type);setAt('C'+n,text);heightAt(n,Math.max(22,Math.ceil(type.length/12)*noteLine,text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/125)),0)*noteLine));});
-  set('A44','امضاء سرپرست کارگاه: '+(r.project.manager??''));height(44,72);
+  set('A44','امضاء سرپرست کارگاه: '+(r.project.manager??''));height(44,100);
   // Retain native formulas and provide fresh cached totals for viewers that do not calculate.
   function total(cell,refs){
     cell=layout.address(cell);
