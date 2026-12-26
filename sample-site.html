@@ -1529,9 +1529,15 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
     const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.boldId(old);
     return '<c'+attrs.replace(/\s+s="[^"]*"/,'')+' s="'+id+'">'+body+'</c>';
   });
-  const noteRows=new Set(layout.notes);
+  const noteRows=new Set(layout.notes),activityRows=new Set(layout.activities),peopleRows=new Set(layout.people),
+    equipmentRows=new Set(layout.equipment),materialRows=new Set(layout.materials);
+  const colNumber=letters=>[...letters].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
   xml=xml.replace(/<c\b([^>]*?)>/g,(tag,attrs)=>{
-    const ref=/\br="[A-Z]+(\d+)"/.exec(attrs);if(!ref||!noteRows.has(Number(ref[1])))return tag;
+    const ref=/\br="([A-Z]+)(\d+)"/.exec(attrs);if(!ref)return tag;
+    const col=colNumber(ref[1]),row=Number(ref[2]);
+    const body=noteRows.has(row)||(activityRows.has(row)&&col<=15)||(peopleRows.has(row)&&col>=17&&col<=23)||
+      (equipmentRows.has(row)&&col<=8)||(materialRows.has(row)&&col>=10&&col<=15);
+    if(!body)return tag;
     const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=centerStyles.nazanin(old);
     return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
