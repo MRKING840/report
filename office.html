@@ -1603,9 +1603,14 @@ by('catalog-logout').onclick=async()=>{
 };
 by('catalog-refresh').onclick=()=>action(refreshCentralProjects);
 by('remove-project').onclick=()=>{
- const project=centralProjects.get(editingProjectId);
+ const project=centralProjects.get(editingProjectId)??records.find(r=>r.data.project.id===editingProjectId)?.data.project;
  if(!project){status('ابتدا یک پروژهٔ ثبت‌شده را انتخاب کنید.',true);return;}
  if(!confirm('پروژهٔ «'+project.name+'» از فهرست مشترک دفتر و موبایل حذف شود؟ گزارش‌های بایگانی محلی دفتر باقی می‌مانند.'))return;
+ if(!centralProjects.has(project.id)){
+  removedProjectIds.add(project.id);projectId='';editingProjectId=undefined;show();
+  if(db)dbAction(db,'removed-project-ids',[...removedProjectIds]).catch(()=>status('ثبت حذف روی این دستگاه انجام نشد.',true));
+  status('پروژهٔ قدیمی از فهرست دفتر پنهان شد؛ گزارش‌های بایگانی حفظ شدند.');return;
+ }
  action(()=>saveCentralProject(project,true));
 };
 by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();showProjectDisciplines();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('project-id').focus();};
