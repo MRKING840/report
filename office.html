@@ -1145,11 +1145,11 @@ function dailyCenteredStyles(files){
       let xf=originals[old];if(!xf)return old;
       const border=Number(/\bborderId="(\d+)"/.exec(xf)?.[1]??0);
       let definition=borders[border]??borders[0];
-      definition=definition.replace(/<left\b[^>]*\/>|<left\b[^>]*>[\s\S]*?<\/left>/,col==='W'?'<left style="thin"><color auto="1"/></left>':'<left/>')
+      definition=definition.replace(/<left\b[^>]*\/>|<left\b[^>]*>[\s\S]*?<\/left>/,['P','W'].includes(col)?'<left style="thin"><color auto="1"/></left>':'<left/>')
         .replace(/<right\b[^>]*\/>|<right\b[^>]*>[\s\S]*?<\/right>/,['A','M','Q'].includes(col)?'<right style="thin"><color auto="1"/></right>':'<right/>');
       const id=borders.length+addedBorders.length;addedBorders.push(definition);
       xf=xf.replace(/\bborderId="\d+"/,'borderId="'+id+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
-      if(col==='H')xf=xf.replace(/(<alignment\b[^>]*?)\bhorizontal="[^"]*"/,'$1horizontal="left"');
+      if(col==='H')xf=xf.replace(/(<alignment\b[^>]*?)\bhorizontal="[^"]*"/,'$1horizontal="center"');
       const result=originals.length+added.length;added.push(xf);rowBorders.set(key,result);return result;
     },
     horizontalBorder(old,left,right){
@@ -1289,7 +1289,7 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   xml=xml.replace(/<c\b([^>]*)>/g,(tag,attrs)=>{
     const ref=/\br="([^"]+)"/.exec(attrs)?.[1],temperatureRow=/^[A-W]5$/.test(ref??''),weatherRow=/^[A-W]4$/.test(ref??'');
     if(!centeredCells.has(ref)&&ref!=='S1'&&!temperatureRow&&!weatherRow)return tag;
-    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,ref==='A4',ref==='W4'):temperatureRow?centerStyles.temperatureCell(old,ref[0]):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,['A4','P4'].includes(ref),['Q4','W4'].includes(ref)):temperatureRow?centerStyles.temperatureCell(old,ref[0]):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
     return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
   const numbers=new Map(),heights=new Map();
