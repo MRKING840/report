@@ -1126,6 +1126,25 @@ function dailyCenteredStyles(files){
   const borders=borderBlock[1].match(/<border\b[^>]*\/>|<border\b[^>]*>[\s\S]*?<\/border>/g),addedBorders=[],blankBorders=new Map();
   const singleLineStyles=new Map(),rowBorders=new Map(),namedStyles=new Map(),namedFonts=new Map();
   return {
+    printBorder(old,col,row){
+      const key='print:'+old+':'+col+':'+row;if(rowBorders.has(key))return rowBorders.get(key);
+      let xf=originals[old]??added[old-originals.length];if(!xf)return old;
+      const border=Number(/\bborderId="(\d+)"/.exec(xf)?.[1]??0);
+      let definition=borders[border]??addedBorders[border-borders.length]??borders[0];
+      const edge=side=>'<'+side+' style="thin"><color rgb="FF000000"/></'+side+'>';
+      for(const side of ['left','right','top','bottom']){
+        const pattern=new RegExp('<'+side+'\\b[^>]*\\/>|<'+side+'\\b[^>]*>[\\s\\S]*?<\\/'+side+'>');
+        const outer=(side==='left'&&col==='W')||(side==='right'&&col==='A');
+        const existing=pattern.exec(definition)?.[0]??'';
+        const hasStyle=/\bstyle="/.test(existing);
+        const clearGutter=(col==='P'&&row===5&&side==='bottom')||(col==='P'&&row===6);
+        const replacement=clearGutter?'<'+side+'/>':outer||hasStyle?edge(side):'<'+side+'/>';
+        definition=definition.replace(pattern,replacement);
+      }
+      const id=borders.length+addedBorders.length;addedBorders.push(definition);
+      xf=xf.replace(/\bborderId="\d+"/,'borderId="'+id+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
+      const result=originals.length+added.length;added.push(xf);rowBorders.set(key,result);return result;
+    },
     nazanin(old){
       if(namedStyles.has(old))return namedStyles.get(old);
       let xf=originals[old]??added[old-originals.length];if(!xf)return old;
@@ -1288,8 +1307,8 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   ]);
   xml=xml.replace(/<c\b([^>]*)>/g,(tag,attrs)=>{
     const ref=/\br="([^"]+)"/.exec(attrs)?.[1],temperatureRow=/^[A-W]5$/.test(ref??''),weatherRow=/^[A-W]4$/.test(ref??'');
-    if(!centeredCells.has(ref)&&ref!=='S1'&&!temperatureRow&&!weatherRow)return tag;
-    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,['Q4','W4'].includes(ref),['A4','P4'].includes(ref)):temperatureRow?centerStyles.temperatureCell(old,ref[0]):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
+    if(!centeredCells.has(ref)&&ref!=='S1'&&!temperatureRow&&!weatherRow&&ref!=='P6')return tag;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=ref==='P6'?centerStyles.printBorder(old,'P',6):weatherRow?centerStyles.printBorder(centerStyles.horizontalBorder(old,['Q4','W4'].includes(ref),['A4','P4'].includes(ref)),ref[0],4):temperatureRow?centerStyles.printBorder(centerStyles.temperatureCell(old,ref[0]),ref[0],5):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
     return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
   const numbers=new Map(),heights=new Map();
