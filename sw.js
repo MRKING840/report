@@ -1,4 +1,4 @@
-const CACHE='karghah-mobile-a7ca20c2478f';
+const CACHE='karghah-mobile-d57021c9a7f5';
 const pages=new Set(["sample-site.html","koloni.html","hezaroyekshahr-divar.html"].map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
