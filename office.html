@@ -1131,13 +1131,26 @@ function dailyCenteredStyles(files){
       let xf=originals[old]??added[old-originals.length];if(!xf)return old;
       const fontId=Number(/\bfontId="(\d+)"/.exec(xf)?.[1]??0);
       if(!namedFonts.has(fontId)){
-        let font=fonts[fontId]??addedFonts[fontId-fonts.length];
-        if(!font)return old;
-        font=font.replace(/<scheme\b[^>]*\/>/g,'').replace(/<name\b[^>]*\/>/,'<name val="B Nazanin"/>');
+        const sourceFont=fonts[fontId]??addedFonts[fontId-fonts.length];
+        if(!sourceFont)return old;
+        const bold=/<b\b(?![^>]*val="(?:0|false)")[^>]*>/.test(sourceFont);
+        const font='<font>'+(bold?'<b/>':'')+'<sz val="14"/><color rgb="FF000000"/><name val="B Nazanin"/><family val="2"/><charset val="178"/></font>';
         namedFonts.set(fontId,fonts.length+addedFonts.length);addedFonts.push(font);
       }
       xf=xf.replace(/\bfontId="\d+"/,'fontId="'+namedFonts.get(fontId)+'"').replace(/\s+applyFont="[^"]*"/g,'').replace('<xf','<xf applyFont="1"');
       const id=originals.length+added.length;added.push(xf);namedStyles.set(old,id);return id;
+    },
+    temperatureCell(old,col){
+      const key='temperature:'+old+':'+col;if(rowBorders.has(key))return rowBorders.get(key);
+      let xf=originals[old];if(!xf)return old;
+      const border=Number(/\bborderId="(\d+)"/.exec(xf)?.[1]??0);
+      let definition=borders[border]??borders[0];
+      definition=definition.replace(/<left\b[^>]*\/>|<left\b[^>]*>[\s\S]*?<\/left>/,col==='W'?'<left style="thin"><color auto="1"/></left>':'<left/>')
+        .replace(/<right\b[^>]*\/>|<right\b[^>]*>[\s\S]*?<\/right>/,['A','M','Q'].includes(col)?'<right style="thin"><color auto="1"/></right>':'<right/>');
+      const id=borders.length+addedBorders.length;addedBorders.push(definition);
+      xf=xf.replace(/\bborderId="\d+"/,'borderId="'+id+'"').replace(/\s+applyBorder="[^"]*"/g,'').replace('<xf','<xf applyBorder="1"');
+      if(col==='H')xf=xf.replace(/(<alignment\b[^>]*?)\bhorizontal="[^"]*"/,'$1horizontal="left"');
+      const result=originals.length+added.length;added.push(xf);rowBorders.set(key,result);return result;
     },
     horizontalBorder(old,left,right){
       const key=old+':'+left+':'+right;if(rowBorders.has(key))return rowBorders.get(key);
@@ -1161,7 +1174,7 @@ function dailyCenteredStyles(files){
     singleLine(old){
       if(singleLineStyles.has(old))return singleLineStyles.get(old);
       let xf=originals[old];if(!xf)throw Error('قالب شماره گزارش نامعتبر است.');
-      const alignment='<alignment horizontal="center" vertical="bottom" shrinkToFit="1" wrapText="0" readingOrder="2"/>';
+      const alignment='<alignment horizontal="center" vertical="center" shrinkToFit="0" wrapText="1" readingOrder="2"/>';
       xf=xf.replace(/<alignment\b[^>]*\/>/g,'');
       xf=xf.endsWith('/>')?xf.slice(0,-2)+'>'+alignment+'</xf>':xf.replace('</xf>',alignment+'</xf>');
       xf=xf.replace(/^<xf\b([^>]*)>/,(_,attrs)=>'<xf'+attrs.replace(/\s+applyAlignment="[^"]*"/g,'')+' applyAlignment="1">');
@@ -1274,9 +1287,9 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
     ...['C6','E6','R6','B24','K24'].map(layout.address)
   ]);
   xml=xml.replace(/<c\b([^>]*)>/g,(tag,attrs)=>{
-    const ref=/\br="([^"]+)"/.exec(attrs)?.[1],blankStatus=['فعال','کاری'].includes(r.status)&&/^[QRSTUVW]5$/.test(ref??''),weatherRow=/^[A-W]4$/.test(ref??'');
-    if(!centeredCells.has(ref)&&ref!=='S1'&&!blankStatus&&!weatherRow)return tag;
-    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,ref==='A4',ref==='W4'):blankStatus?centerStyles.blankStatus(old,ref==='Q5'):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
+    const ref=/\br="([^"]+)"/.exec(attrs)?.[1],temperatureRow=/^[A-W]5$/.test(ref??''),weatherRow=/^[A-W]4$/.test(ref??'');
+    if(!centeredCells.has(ref)&&ref!=='S1'&&!temperatureRow&&!weatherRow)return tag;
+    const old=Number(/\bs="(\d+)"/.exec(attrs)?.[1]??0),id=weatherRow?centerStyles.horizontalBorder(old,ref==='A4',ref==='W4'):temperatureRow?centerStyles.temperatureCell(old,ref[0]):ref==='S1'?centerStyles.singleLine(old):centerStyles.id(old);
     return tag.replace(/\s+s="[^"]*"/,'').replace(/(\/?>)$/,' s="'+id+'"$1');
   });
   const numbers=new Map(),heights=new Map();
@@ -1307,7 +1320,7 @@ function dailyFormSheet(source,r,index,resources,notes,pageOptions={},centerStyl
   set('F1','گزارش کار روزانه کارگاهی'+(pageOptions.count>1?' — برگه '+(pageOptions.page+1)+' از '+pageOptions.count:''));
   set('F2','پروژه: '+r.project.name);set('F3',companyContractCaption(r.project));
   height(3,Math.max(27,Math.ceil(companyContractCaption(r.project).length/65)*18));
-  set('S1','شماره گزارش: '+(r.project.code??r.project.id)+'-'+pageOptions.reportNumber);height(1,28);
+  set('S1','شماره گزارش\n'+(r.project.code??r.project.id)+'-'+pageOptions.reportNumber);height(1,48);
   set('S2','روز و تاریخ: '+weekday(r.date)+' '+persianDate(r.date));
   set('S3',f.workStart&&f.workEnd?'ساعت کاری: '+f.workStart+' تا '+f.workEnd:'ساعت کاری: ثبت نشده');
   const weather=['صاف','ابری','بارانی','طوفانی','برفی','یخبندان'];
