@@ -1707,7 +1707,17 @@ async function dailyReportPdf(data,number,photos=[],options={}){
   const collection=(parent,tag)=>children(styleDoc.getElementsByTagName(parent)[0],tag);
   const xfs=collection('cellXfs','xf'),fonts=collection('fonts','font'),borders=collection('borders','border'),fills=collection('fills','fill');
   const logo=files.has('xl/media/image1.jpeg')?await createImageBitmap(new Blob([files.get('xl/media/image1.jpeg')],{type:'image/jpeg'})):null;
-  const color=node=>{const rgb=node?.getAttribute('rgb');return rgb&&/^[0-9a-f]{6,8}$/i.test(rgb)?'#'+rgb.slice(-6):null;};
+  const color=node=>{
+    if(!node)return null;
+    const rgb=node.getAttribute('rgb');
+    if(rgb&&/^[0-9a-f]{6,8}$/i.test(rgb))return '#'+rgb.slice(-6);
+    // The form's light header and total fill uses theme white with a tint.
+    if(node.getAttribute('theme')==='0'){
+      const tint=Number(node.getAttribute('tint')||0),v=Math.round(255*(1+Math.min(0,tint)));
+      return '#'+v.toString(16).padStart(2,'0').repeat(3);
+    }
+    return null;
+  };
   const colNum=s=>[...s].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
   const address=s=>{const m=/^([A-Z]+)(\d+)$/.exec(s);return [colNum(m[1]),Number(m[2])];};
   const sheets=[...files.keys()].filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>Number(a.match(/(\d+)\.xml/)[1])-Number(b.match(/(\d+)\.xml/)[1]));
@@ -1729,6 +1739,8 @@ async function dailyReportPdf(data,number,photos=[],options={}){
     const xs=[0],ys=[0];for(const w of widths)xs.push(xs.at(-1)+w);
     for(let i=0;i<lastRow;i++)ys.push(ys.at(-1)+(heights[i]??20));
     const merges=new Map(),covered=new Set();
+    const cells=[...doc.getElementsByTagName('c')],cellMap=new Map();
+    for(const cell of cells){const ref=cell.getAttribute('r');if(ref)cellMap.set(address(ref).join(','),cell);}
     for(const m of doc.getElementsByTagName('mergeCell')){
       const [a,b]=m.getAttribute('ref').split(':').map(address);if(!b)continue;
       merges.set(a.join(','),b);
@@ -1740,7 +1752,8 @@ async function dailyReportPdf(data,number,photos=[],options={}){
     const scale=Math.min((logicalWidth-48)/xs.at(-1),(logicalHeight-48)/ys.at(-1));
     ctx.translate((logicalWidth-xs.at(-1)*scale)/2,(logicalHeight-ys.at(-1)*scale)/2);ctx.scale(scale,scale);
     ctx.direction='rtl';ctx.textBaseline='middle';
-    for(const cell of doc.getElementsByTagName('c')){
+    const outlines=[];
+    for(const cell of cells){
       const ref=cell.getAttribute('r');if(!ref)continue;
       const [c,r]=address(ref);if(c>lastCol||r>lastRow||covered.has(c+','+r))continue;
       const [endC,endR]=merges.get(c+','+r)??[c,r];if(endC>lastCol||endR>lastRow)continue;
@@ -1748,12 +1761,25 @@ async function dailyReportPdf(data,number,photos=[],options={}){
       const xf=xfs[Number(cell.getAttribute('s')||0)];if(!xf)continue;
       const fill=fills[Number(xf.getAttribute('fillId')||0)],bg=fill&&color(first(first(fill,'patternFill')??fill,'fgColor'));
       if(bg){ctx.fillStyle=bg;ctx.fillRect(x,y,w,h);}
-      const border=borders[Number(xf.getAttribute('borderId')||0)];
-      if(border)for(const [side,x1,y1,x2,y2] of [['left',x,y,x,y+h],['right',x+w,y,x+w,y+h],['top',x,y,x+w,y],['bottom',x,y+h,x+w,y+h]]){
-        const edge=first(border,side),style=edge?.getAttribute('style');if(!style)continue;
-        ctx.strokeStyle=color(first(edge,'color'))??'#222';ctx.lineWidth=style.includes('medium')?1.8:1;
-        ctx.setLineDash(/dot/i.test(style)?[1,2]:/dash/i.test(style)?[4,3]:[]);
-        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      // Excel stores merged-cell borders on the perimeter cells, including
+      // cells hidden by the merge. Draw them after fills and the logo.
+      for(const [side,x1,y1,x2,y2] of [['left',x+w,y,x+w,y+h],['right',x,y,x,y+h],['top',x,y,x+w,y],['bottom',x,y+h,x+w,y+h]]){
+        const perimeter=[];
+        if(side==='left'||side==='right'){
+          const col=side==='left'?c:endC;
+          for(let n=r;n<=endR;n++)perimeter.push(cellMap.get(col+','+n));
+        }else{
+          const row=side==='top'?r:endR;
+          for(let n=c;n<=endC;n++)perimeter.push(cellMap.get(n+','+row));
+        }
+        const edge=perimeter.map(part=>{
+          if(!part)return null;
+          const cellXf=xfs[Number(part.getAttribute('s')||0)];
+          const border=cellXf&&borders[Number(cellXf.getAttribute('borderId')||0)];
+          return border&&first(border,side);
+        }).find(edge=>edge?.getAttribute('style'));
+        const style=edge?.getAttribute('style');
+        if(style)outlines.push({edge,style,x1,y1,x2,y2});
       }
       const value=cell.getAttribute('t')==='inlineStr'?[...cell.getElementsByTagName('t')].map(t=>t.textContent).join(''):cell.getElementsByTagName('v')[0]?.textContent??'';
       if(value==='')continue;
@@ -1780,6 +1806,12 @@ async function dailyReportPdf(data,number,photos=[],options={}){
       const x=xs.at(-1)-xs[4],y=26,w=xs[4]-9,h=Math.min(ys[3]-30,w*881071/2858380);
       if(h>0)ctx.drawImage(logo,logo.width*.16786,logo.height*.39893,logo.width*(1-.16786-.15620),logo.height*(1-.39893-.39513),x+4,y,w,h);
     }
+    for(const {edge,style,x1,y1,x2,y2} of outlines){
+      ctx.strokeStyle=color(first(edge,'color'))??'#222';ctx.lineWidth=style.includes('medium')?1.8:1;
+      ctx.setLineDash(/dot/i.test(style)?[1,2]:/dash/i.test(style)?[4,3]:[]);
+      ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+    }
+    ctx.setLineDash([]);
     options.onPrintPage?.(canvas.toDataURL('image/jpeg',.97));
     if(options.singlePage)printPages.push(canvas);
     else images.push(await new Promise((resolve,reject)=>canvas.toBlob(async b=>b?resolve(new Uint8Array(await b.arrayBuffer())):reject(Error('ساخت PDF انجام نشد.')),'image/jpeg',.95)));
