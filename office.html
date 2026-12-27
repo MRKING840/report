@@ -22,6 +22,8 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 .project-top #project-contractors .row{grid-template-columns:minmax(10rem,1fr) minmax(12rem,1fr) auto;gap:.45rem;margin:.3rem 0;padding:.4rem .55rem;align-items:end}.project-top #project-contractors input,.project-top #project-contractors select,.project-top #project-contractors button{min-height:34px;padding:.2rem .45rem}.project-top #project-contractors label{font-size:.92rem;gap:.1rem}
 .archive-choice{display:flex;align-items:center;gap:.5rem;margin:.6rem 0}.archive-choice input{width:1.15rem;min-height:1.15rem;height:1.15rem;accent-color:var(--accent)}
 .discipline-editor{border:1px solid var(--line);border-radius:.5rem;padding:.5rem}.discipline-editor input{min-height:34px;padding:.2rem .45rem}.discipline-editor label+label{margin-top:.4rem}
+.location-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem;align-items:end;margin:.5rem 0}
+.location-picker .bar{margin:0}.location-picker button{min-height:34px;padding:.2rem .55rem}
 .discipline-tools{display:flex;justify-content:flex-end;margin-bottom:.3rem}.discipline-remove{width:1.8rem;min-height:1.8rem;height:1.8rem;padding:0;border:1px solid #efb4ad;background:#fff0ee;color:#b42318;font:24px/1 Arial,sans-serif}.discipline-remove:hover{background:#ffe0dc}
 @media(max-width:600px){.project-top #project-contractors .row{grid-template-columns:1fr}.project-role-add{margin-inline-start:0;flex-wrap:wrap}.project-role-add input{width:100%}}
 @media(max-width:850px){.desk,.report-grid{grid-template-columns:1fr}.desk aside{position:static}.date-list{max-height:12rem}}
@@ -37,7 +39,13 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="auto" required autocomplete="off"></label><label>نام کارگاه<input id="project-name" required></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required></label></div>
 <label>نام کارفرما<input id="project-employer" placeholder="نام کارفرما برای سربرگ گزارش روزانه"></label>
 <h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
-<h3>رسته‌ها و مراحل اجرایی پروژه</h3><p class="status">نام رسته‌ها را اصلاح کنید یا رسته‌ی جدید اضافه کنید. مراحل اجرایی هر رسته را در خط‌های جدا بنویسید؛ با ذخیره‌ی پروژه در موبایل به‌روز می‌شوند.</p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
+<h3>محل اجرا</h3>
+<div class="location-picker">
+  <label>انتخاب محل اجرا<select id="project-location-select"><option value="">انتخاب کنید</option></select></label>
+  <label>نام محل اجرا<input id="project-location-name" placeholder="نام محل جدید"></label>
+  <div class="bar"><button id="add-project-location" type="button" class="quiet">افزودن محل</button><button id="rename-project-location" type="button" class="quiet">تغییر نام</button><button id="remove-project-location" type="button" class="quiet">حذف محل</button></div>
+</div>
+<h3>رسته‌ها و مراحل اجرایی</h3><p id="location-help" class="status"></p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه تمام شده است</label><p class="status">با ذخیره، پروژه به فهرست پروژه‌های تمام‌شده منتقل می‌شود و مشخصات و گزارش‌ها حفظ می‌شوند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="remove-project" type="button" class="quiet">حذف پروژه</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
@@ -192,6 +200,8 @@ function report(raw){
   if(typeof raw.project.manager==='string'&&raw.project.manager.trim())clean.project.manager=raw.project.manager.trim();
   if(raw.project.code!==undefined)clean.project.code=validateProjectCode(raw.project.code);
   if(raw.project.disciplines!==undefined)clean.project.disciplines=validateDisciplines(raw.project.disciplines);
+  if(raw.project.activityCatalog!==undefined)clean.project.activityCatalog=validateActivityCatalog(raw.project.activityCatalog,projectDisciplines(clean.project));
+  if(raw.project.locationCatalog!==undefined)clean.project.locationCatalog=validateLocationCatalog(raw.project.locationCatalog,projectDisciplines(clean.project));
   if(raw.project.contractors!==undefined)clean.project.contractors=validateContractors(raw.project.contractors,projectDisciplines(clean.project));
   if(raw.project.contractRoles!==undefined)clean.project.contractRoles=validateContractRoles(raw.project.contractRoles);
   if(raw.project.contractRoleOptions!==undefined)clean.project.contractRoleOptions=validateContractRoles(raw.project.contractRoleOptions);
@@ -315,6 +325,25 @@ function validateActivityCatalog(value={},allowed=disciplineOptions){
     return list.length?[[key,list]]:[];
   }));
 }
+function validateLocationCatalog(value=[],allowed=disciplineOptions){
+  if(!Array.isArray(value))throw Error('فهرست محل‌های اجرا معتبر نیست.');
+  const locations=new Set();
+  return value.map(location=>{
+    const name=typeof location?.name==='string'?location.name.trim():'';
+    if(!name||locations.has(name)||!Array.isArray(location.disciplines))throw Error('نام محل اجرا را وارد کنید؛ نام‌ها نباید تکراری باشند.');
+    locations.add(name);
+    const names=new Set();
+    const disciplines=location.disciplines.map(row=>{
+      const discipline=typeof row?.name==='string'?row.name.trim():'';
+      if(!allowed.includes(discipline)||names.has(discipline))throw Error('رستهٔ هر محل معتبر نیست یا تکرار شده است.');
+      names.add(discipline);
+      if(!Array.isArray(row.stages)||row.stages.some(s=>typeof s!=='string'||!s.trim()))throw Error('مراحل اجرایی را بررسی کنید.');
+      return {name:discipline,stages:[...new Set(row.stages.map(s=>s.trim()))]};
+    });
+    if(!disciplines.length)throw Error('برای هر محل اجرا دست‌کم یک رسته تعریف کنید.');
+    return {name,disciplines};
+  });
+}
 const defaultContractRoles=['طراح','نظارت','اجرا','مدیر طرح'];
 function validateContractRoles(value=[]){
   if(!Array.isArray(value)||value.some(item=>typeof item!=='string'||!item.trim()))throw Error('فهرست نوع قرارداد معتبر نیست.');
@@ -340,7 +369,7 @@ function validateCatalog(value){
     }
     const code=validateProjectCode(item.code??item.id),allowed=validateDisciplines(item.disciplines??disciplineOptions);
     if(codes.has(code))throw Error('کد پروژه باید یکتا باشد.');codes.add(code);ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -559,10 +588,16 @@ function mobileGroup(key){
     if(key==='stops'&&id==='description')label='توضیحات';
     return [id,mobileFieldLabels[id]??label,type];
   });
+  if(key==='activities'){
+    const order=['contractor','discipline','place','subActivity','description','quantity','unit'];
+    fields.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
+  }
   return {...group,fields};
 }
-const activityContractors=data=>[...new Set([companyWorkforce,...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
+const activityContractors=data=>[...new Set([companyWorkforce,...(data.project.contractors??[]).map(row=>row.name),...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
 function contractorDiscipline(data,contractor){
+  const official=(data.project.contractors??[]).find(row=>row.name===contractor);
+  if(official)return official.discipline;
   const disciplines=[...new Set(data.labor.filter(row=>String(row.contractor??'').trim()===contractor)
     .map(row=>String(row.discipline??'').trim()).filter(Boolean))];
   return disciplines.length===1?disciplines[0]:'';
@@ -581,14 +616,21 @@ function contractorRoster(data){
   }).join('')+'</details><datalist id="labor-contractor-names">'+rows.map(item=>'<option value="'+esc(item.name)+'"></option>').join('')+'</datalist>';
 }
 const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
-const activitySubOptions=(data,row)=>Object.hasOwn(data.project.activityCatalog??{},row.discipline)?data.project.activityCatalog[row.discipline]:[];
+const activityLocationOptions=(data,row)=>(data.project.locationCatalog??[])
+  .filter(location=>location.disciplines.some(d=>d.name===row.discipline)).map(location=>location.name);
+const activitySubOptions=(data,row)=>{
+  if(data.project.locationCatalog===undefined)return data.project.activityCatalog?.[row.discipline]??[];
+  const location=(data.project.locationCatalog??[]).find(item=>item.name===row.place);
+  return location?.disciplines.find(d=>d.name===row.discipline)?.stages??[];
+};
 function subActivityControl(data,row){
   const options=activitySubOptions(data,row);
   return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">مرحله اجرایی در دفتر تعریف نشده است</option></select>';
 }
 function syncSubActivities(data){
   for(const row of data.activities){
-    if(!activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
+    if(data.project.locationCatalog&&row.place&&activityLocationOptions(data,row).includes(row.place)&&
+      !activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
   }
 }
 function personnelChecklist(rows){
@@ -642,6 +684,11 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='activities'&&id==='subActivity'){
       return field(label,subActivityControl(data,row));
     }
+    if(mobile&&key==='activities'&&id==='place'){
+      if(data.project.locationCatalog===undefined)return field(label,textInput(id,row.place));
+      const options=activityLocationOptions(data,row),control=choose(id,row.place,options);
+      return field(label,options.length?control:control.replace('<select ','<select disabled '));
+    }
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id],key!=='activities');
     if(id==='unit'&&hasMeasurementUnit(key)){
       const enabled=!mobile||measurementQuantity(row.quantity)>0;
@@ -677,7 +724,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
     const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
-    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار از مرحلهٔ نیروی انسانی پر می‌شود. برای «نیروی شرکتی» رسته را انتخاب کنید.</p>':'';
+    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار درج می‌شود. برای نیروی شرکتی رسته را انتخاب کنید. سپس محل اجرا و مرحله اجرایی را انتخاب کنید.</p>':'';
     return '<div><h2>'+g.title+'</h2>'+help+(mobile&&key==='labor'?contractorRoster(data):'')+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(mobile&&key==='labor'?'افزودن پیمانکار / ردیف جدید':g.addLabel??'افزودن ردیف')+'</button></div>';
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
@@ -751,6 +798,15 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       discipline.value=target.discipline;
     }
     if(mobile&&row?.dataset.group==='activities'&&['contractor','discipline'].includes(id)){
+      target.subActivity='';
+      if(data.project.locationCatalog!==undefined){
+        target.place='';
+        const places=activityLocationOptions(data,target),control=choose('place','',places);
+        row.querySelector('[data-field="place"]').outerHTML=places.length?control:control.replace('<select ','<select disabled ');
+      }
+      row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
+    }
+    if(mobile&&row?.dataset.group==='activities'&&id==='place'){
       target.subActivity='';
       row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
     }
@@ -1590,34 +1646,90 @@ function show(){
 by('dates').onchange=()=>{active=by('dates').value;show();};
 for(const [id,view] of [['show-active-projects','active'],['show-archived-projects','archived']])by(id).onclick=()=>{projectView=view;projectId='';active='';by('from').value='';show();};
 let editingProjectId,editingExpected=null,loginResolve,loginReject,officeSession;
-const disciplineEditors=()=>[...by('project-activities').children];
-const editedDisciplines=()=>validateDisciplines(disciplineEditors().map(row=>row.querySelector('[data-discipline-name]').value));
-function refreshDisciplineNames(){
- const rows=disciplineEditors();for(const row of rows)row.querySelector('input').setCustomValidity('');
- const names=rows.map(row=>row.querySelector('input').value.trim());
- rows.forEach((row,i)=>row.querySelector('input').setCustomValidity(!names[i]?'نام رسته را وارد کنید.':names.filter(name=>name===names[i]).length>1?'نام رسته‌ها نباید تکراری باشد.':''));
- if(rows.some(row=>!row.querySelector('input').validity.valid))return;
- const renamed=new Map(rows.map((row,i)=>[row.dataset.lastDisciplineName,names[i]]));
- rows.forEach((row,i)=>{row.dataset.lastDisciplineName=names[i];row.querySelector('textarea').dataset.projectActivities=names[i];row.querySelector('.discipline-remove').setAttribute('aria-label','حذف رسته '+names[i]);});
+let locationDraft=[],selectedLocation=-1;
+const editedDisciplines=()=>[...new Set(locationDraft.flatMap(location=>location.disciplines.map(d=>d.name.trim())).filter(Boolean))];
+function refreshDisciplineNames(oldName='',newName=''){
+ const names=editedDisciplines();
  for(const select of by('project-contractors').querySelectorAll('[data-contractor-discipline]')){
-  const selected=renamed.get(select.value)??select.value;select.replaceChildren(new Option('انتخاب کنید',''),...names.map(name=>new Option(name,name)));select.value=selected;
+  let current=select.value;
+  if(current===oldName&&oldName&&!names.includes(oldName)&&names.includes(newName))current=newName;
+  select.replaceChildren(new Option('انتخاب کنید',''),...names.map(name=>new Option(name,name)));
+  select.value=names.includes(current)?current:'';
  }
 }
-function addProjectDiscipline(name='',activities=[]){
- const row=document.createElement('div');row.className='discipline-editor';row.dataset.lastDisciplineName=name;
- row.innerHTML='<div class="discipline-tools"><button type="button" class="discipline-remove" title="حذف رسته" aria-label="حذف رسته '+esc(name)+'">×</button></div><label>نام رسته<input data-discipline-name required value="'+esc(name)+'"></label><label>مراحل اجرایی<textarea data-project-activities="'+esc(name)+'" rows="4">'+esc(activities.join('\n'))+'</textarea></label>';
- row.querySelector('.discipline-remove').onclick=()=>{
-  const removed=row.dataset.lastDisciplineName,used=!!removed&&[...by('project-contractors').querySelectorAll('[data-contractor-discipline]')].some(select=>select.value===removed);
-  row.remove();refreshDisciplineNames();
-  status(used?'رسته حذف شد؛ برای پیمانکاران مرتبط رستهٔ دیگری انتخاب کنید و پروژه را ذخیره کنید.':'رسته از فرم حذف شد؛ برای ثبت تغییر، پروژه را ذخیره کنید.');
+function renderLocationPicker(){
+ const select=by('project-location-select');
+ select.replaceChildren(new Option('انتخاب کنید',''),...locationDraft.map((location,i)=>new Option(location.name||'محل بدون نام',String(i))));
+ select.value=selectedLocation<0?'':String(selectedLocation);
+ const active=selectedLocation>=0&&!!locationDraft[selectedLocation];
+ by('add-project-discipline').disabled=!active;
+ by('rename-project-location').disabled=by('remove-project-location').disabled=!active;
+ by('location-help').textContent=active?'رسته‌ها و مراحل اجرایی محل انتخاب‌شده را وارد کنید.':'ابتدا محل اجرا را انتخاب یا اضافه کنید.';
+}
+function addProjectDiscipline(item={}){
+ const location=locationDraft[selectedLocation];if(!location)return;
+ if(!location.disciplines.includes(item))location.disciplines.push(item);
+ item.name??='';item.stages??=[];
+ const row=document.createElement('div');row.className='discipline-editor';
+ row.innerHTML='<div class="discipline-tools"><button type="button" class="discipline-remove" title="حذف رسته">×</button></div>'+
+  '<label>نام رسته<input data-discipline-name required value="'+esc(item.name)+'"></label>'+
+  '<label>مراحل اجرایی (هر مورد یک خط)<textarea rows="4">'+esc(item.stages.join('\n'))+'</textarea></label>';
+ row.querySelector('input').oninput=e=>{
+  const old=item.name.trim();item.name=e.target.value;refreshDisciplineNames(old,item.name.trim());
  };
- row.querySelector('input').oninput=refreshDisciplineNames;by('project-activities').append(row);return row;
+ row.querySelector('textarea').oninput=e=>{item.stages=e.target.value.split(/\r?\n/);};
+ row.querySelector('button').onclick=()=>{
+  location.disciplines=location.disciplines.filter(d=>d!==item);row.remove();refreshDisciplineNames();
+ };
+ by('project-activities').append(row);return row;
+}
+function renderLocationDisciplines(){
+ by('project-activities').replaceChildren();renderLocationPicker();
+ for(const item of locationDraft[selectedLocation]?.disciplines??[])addProjectDiscipline(item);
 }
 function showProjectDisciplines(project={}){
- by('project-activities').replaceChildren();for(const name of projectDisciplines(project))addProjectDiscipline(name,Object.hasOwn(project.activityCatalog??{},name)?project.activityCatalog[name]:[]);
+ locationDraft=clone(project.locationCatalog??[]);
+ if(!locationDraft.length&&project.id){
+  locationDraft=[{name:'',disciplines:projectDisciplines(project).map(name=>({name,stages:[...(project.activityCatalog?.[name]??[])]}))}];
+ }
+ selectedLocation=locationDraft.length?0:-1;by('project-location-name').value='';
+ renderLocationDisciplines();refreshDisciplineNames();
 }
-showProjectDisciplines();
-by('add-project-discipline').onclick=()=>addProjectDiscipline().querySelector('input').focus();
+function readLocationCatalog(){
+ if(!locationDraft.length)throw Error('دست‌کم یک محل اجرا تعریف کنید.');
+ const cleaned=locationDraft.map(location=>({name:location.name,disciplines:location.disciplines.map(d=>({
+  name:d.name,stages:d.stages.map(s=>s.trim()).filter(Boolean)
+ }))}));
+ return validateLocationCatalog(cleaned,editedDisciplines());
+}
+by('project-location-select').onchange=e=>{
+ selectedLocation=e.target.value===''?-1:Number(e.target.value);
+ by('project-location-name').value='';renderLocationDisciplines();
+};
+function locationNameInput(){
+ const name=by('project-location-name').value.trim();
+ if(!name){by('project-location-name').focus();return '';}
+ if(locationDraft.some((location,i)=>location.name===name&&i!==selectedLocation)){
+  status('نام محل اجرا تکراری است.',true);return '';
+ }
+ return name;
+}
+by('add-project-location').onclick=()=>{
+ const name=locationNameInput();if(!name)return;
+ if(locationDraft[selectedLocation]?.name===name){status('این محل قبلاً تعریف شده است.',true);return;}
+ locationDraft.push({name,disciplines:[]});selectedLocation=locationDraft.length-1;
+ by('project-location-name').value='';renderLocationDisciplines();refreshDisciplineNames();
+};
+by('rename-project-location').onclick=()=>{
+ const name=locationNameInput();if(!name||!locationDraft[selectedLocation])return;
+ locationDraft[selectedLocation].name=name;by('project-location-name').value='';renderLocationPicker();
+};
+by('remove-project-location').onclick=()=>{
+ if(!locationDraft[selectedLocation]||!confirm('محل انتخاب‌شده و رسته‌های آن از فرم حذف شوند؟'))return;
+ locationDraft.splice(selectedLocation,1);selectedLocation=locationDraft.length?Math.min(selectedLocation,locationDraft.length-1):-1;
+ by('project-location-name').value='';renderLocationDisciplines();refreshDisciplineNames();
+};
+by('add-project-discipline').onclick=()=>addProjectDiscipline()?.querySelector('input').focus();
 function addProjectContractor(row={}){
  const element=document.createElement('div');element.className='row';
  element.innerHTML='<label>نام پیمانکار<input data-contractor-name required value="'+esc(row.name??'')+'"></label><label>رسته<select data-contractor-discipline required><option value="">انتخاب کنید</option>'+editedDisciplines().map(name=>'<option value="'+esc(name)+'"'+(name===row.discipline?' selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><div><button type="button" class="quiet">حذف ردیف پیمانکار</button></div>';
@@ -1704,6 +1816,10 @@ async function saveCentralProject(project,remove=false){
   throw Error(data.error||'ذخیرهٔ آنلاین انجام نشد.');
  }
  const projects=validateCatalog(data);
+ if(!remove&&project.locationCatalog!==undefined&&project.disciplines?.length){
+  const saved=projects.find(item=>item.id===project.id);
+  if(JSON.stringify(saved?.locationCatalog)!==JSON.stringify(project.locationCatalog))throw Error('سرویس ذخیره‌سازی محل اجرا را بازنگرداند؛ ذخیره را بررسی کنید.');
+ }
  centralProjects=new Map(projects.map(p=>[p.id,p]));profiles.delete(project.id);
  if(remove)removedProjectIds.add(project.id);else removedProjectIds.delete(project.id);
  projectId=remove?'':project.id;projectView=project.archived?'archived':'active';editingProjectId=undefined;show();
@@ -1716,11 +1832,13 @@ by('project-form').onsubmit=e=>{
  e.preventDefault();
  action(async()=>{
   const disciplines=editedDisciplines();refreshDisciplineNames();
-  const activityCatalog=validateActivityCatalog(Object.fromEntries(disciplineEditors().map(row=>[row.querySelector('input').value.trim(),row.querySelector('textarea').value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean)])),disciplines);
+  const locationCatalog=readLocationCatalog();
+  const flattened=Object.fromEntries(disciplines.map(name=>[name,[...new Set(locationCatalog.flatMap(location=>location.disciplines.filter(d=>d.name===name).flatMap(d=>d.stages)))]]));
+  const activityCatalog=validateActivityCatalog(flattened,disciplines);
   const contractors=validateContractors([...by('project-contractors').children].map(row=>({name:row.querySelector('[data-contractor-name]').value,discipline:row.querySelector('[data-contractor-discipline]').value})),disciplines);
   const code=by('project-id').value.trim();
   const id=editingExpected?.id||editingProjectId||(/^[a-z0-9][a-z0-9-]{0,62}$/.test(code)&&!['index','sw'].includes(code)&&!centralProjects.has(code)?code:'project-'+crypto.randomUUID());editingProjectId=id;
-  const project={...editingExpected,id,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,contractors,archived:by('project-archived').checked};
+  const project={...editingExpected,id,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,locationCatalog,contractors,archived:by('project-archived').checked};
   validateCatalog([...centralProjects.values()].filter(item=>item.id!==project.id).concat(project));await saveCentralProject(project);
  });
 };

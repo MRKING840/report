@@ -197,6 +197,8 @@ function report(raw){
   if(typeof raw.project.manager==='string'&&raw.project.manager.trim())clean.project.manager=raw.project.manager.trim();
   if(raw.project.code!==undefined)clean.project.code=validateProjectCode(raw.project.code);
   if(raw.project.disciplines!==undefined)clean.project.disciplines=validateDisciplines(raw.project.disciplines);
+  if(raw.project.activityCatalog!==undefined)clean.project.activityCatalog=validateActivityCatalog(raw.project.activityCatalog,projectDisciplines(clean.project));
+  if(raw.project.locationCatalog!==undefined)clean.project.locationCatalog=validateLocationCatalog(raw.project.locationCatalog,projectDisciplines(clean.project));
   if(raw.project.contractors!==undefined)clean.project.contractors=validateContractors(raw.project.contractors,projectDisciplines(clean.project));
   if(raw.project.contractRoles!==undefined)clean.project.contractRoles=validateContractRoles(raw.project.contractRoles);
   if(raw.project.contractRoleOptions!==undefined)clean.project.contractRoleOptions=validateContractRoles(raw.project.contractRoleOptions);
@@ -320,6 +322,25 @@ function validateActivityCatalog(value={},allowed=disciplineOptions){
     return list.length?[[key,list]]:[];
   }));
 }
+function validateLocationCatalog(value=[],allowed=disciplineOptions){
+  if(!Array.isArray(value))throw Error('فهرست محل‌های اجرا معتبر نیست.');
+  const locations=new Set();
+  return value.map(location=>{
+    const name=typeof location?.name==='string'?location.name.trim():'';
+    if(!name||locations.has(name)||!Array.isArray(location.disciplines))throw Error('نام محل اجرا را وارد کنید؛ نام‌ها نباید تکراری باشند.');
+    locations.add(name);
+    const names=new Set();
+    const disciplines=location.disciplines.map(row=>{
+      const discipline=typeof row?.name==='string'?row.name.trim():'';
+      if(!allowed.includes(discipline)||names.has(discipline))throw Error('رستهٔ هر محل معتبر نیست یا تکرار شده است.');
+      names.add(discipline);
+      if(!Array.isArray(row.stages)||row.stages.some(s=>typeof s!=='string'||!s.trim()))throw Error('مراحل اجرایی را بررسی کنید.');
+      return {name:discipline,stages:[...new Set(row.stages.map(s=>s.trim()))]};
+    });
+    if(!disciplines.length)throw Error('برای هر محل اجرا دست‌کم یک رسته تعریف کنید.');
+    return {name,disciplines};
+  });
+}
 const defaultContractRoles=['طراح','نظارت','اجرا','مدیر طرح'];
 function validateContractRoles(value=[]){
   if(!Array.isArray(value)||value.some(item=>typeof item!=='string'||!item.trim()))throw Error('فهرست نوع قرارداد معتبر نیست.');
@@ -345,7 +366,7 @@ function validateCatalog(value){
     }
     const code=validateProjectCode(item.code??item.id),allowed=validateDisciplines(item.disciplines??disciplineOptions);
     if(codes.has(code))throw Error('کد پروژه باید یکتا باشد.');codes.add(code);ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -564,10 +585,16 @@ function mobileGroup(key){
     if(key==='stops'&&id==='description')label='توضیحات';
     return [id,mobileFieldLabels[id]??label,type];
   });
+  if(key==='activities'){
+    const order=['contractor','discipline','place','subActivity','description','quantity','unit'];
+    fields.sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0]));
+  }
   return {...group,fields};
 }
-const activityContractors=data=>[...new Set([companyWorkforce,...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
+const activityContractors=data=>[...new Set([companyWorkforce,...(data.project.contractors??[]).map(row=>row.name),...data.labor.map(row=>String(row.contractor??'').trim()).filter(Boolean)])];
 function contractorDiscipline(data,contractor){
+  const official=(data.project.contractors??[]).find(row=>row.name===contractor);
+  if(official)return official.discipline;
   const disciplines=[...new Set(data.labor.filter(row=>String(row.contractor??'').trim()===contractor)
     .map(row=>String(row.discipline??'').trim()).filter(Boolean))];
   return disciplines.length===1?disciplines[0]:'';
@@ -586,14 +613,21 @@ function contractorRoster(data){
   }).join('')+'</details><datalist id="labor-contractor-names">'+rows.map(item=>'<option value="'+esc(item.name)+'"></option>').join('')+'</datalist>';
 }
 const currentDiscipline=value=>value==='مکانیکال'?'تاسیسات مکانیکال':value==='الکتریکال'?'تاسیسات الکتریکال':value==='ابنیه و محوطه'?'':value;
-const activitySubOptions=(data,row)=>Object.hasOwn(data.project.activityCatalog??{},row.discipline)?data.project.activityCatalog[row.discipline]:[];
+const activityLocationOptions=(data,row)=>(data.project.locationCatalog??[])
+  .filter(location=>location.disciplines.some(d=>d.name===row.discipline)).map(location=>location.name);
+const activitySubOptions=(data,row)=>{
+  if(data.project.locationCatalog===undefined)return data.project.activityCatalog?.[row.discipline]??[];
+  const location=(data.project.locationCatalog??[]).find(item=>item.name===row.place);
+  return location?.disciplines.find(d=>d.name===row.discipline)?.stages??[];
+};
 function subActivityControl(data,row){
   const options=activitySubOptions(data,row);
   return options.length?choose('subActivity',row.subActivity,options):'<select data-field="subActivity" disabled><option value="">مرحله اجرایی در دفتر تعریف نشده است</option></select>';
 }
 function syncSubActivities(data){
   for(const row of data.activities){
-    if(!activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
+    if(data.project.locationCatalog&&row.place&&activityLocationOptions(data,row).includes(row.place)&&
+      !activitySubOptions(data,row).includes(row.subActivity))row.subActivity='';
   }
 }
 function personnelChecklist(rows){
@@ -647,6 +681,11 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='activities'&&id==='subActivity'){
       return field(label,subActivityControl(data,row));
     }
+    if(mobile&&key==='activities'&&id==='place'){
+      if(data.project.locationCatalog===undefined)return field(label,textInput(id,row.place));
+      const options=activityLocationOptions(data,row),control=choose(id,row.place,options);
+      return field(label,options.length?control:control.replace('<select ','<select disabled '));
+    }
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id],key!=='activities');
     if(id==='unit'&&hasMeasurementUnit(key)){
       const enabled=!mobile||measurementQuantity(row.quantity)>0;
@@ -682,7 +721,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&key==='personnel')return personnelChecklist(data.formFields.personnel);
     const g=mobile?mobileGroup(key):groups[key];
     const rows=(rowsOwner(key)[key]??[]).map((row,idx)=>'<div class="row" data-group="'+key+'" data-index="'+idx+'">'+g.fields.map(([id,label,type])=>rowField(key,row,id,label,type)).join('')+'<div><button type="button" class="quiet" data-delete="'+key+'" data-index="'+idx+'">حذف ردیف</button></div></div>').join('');
-    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار از مرحلهٔ نیروی انسانی پر می‌شود. برای «نیروی شرکتی» رسته را انتخاب کنید.</p>':'';
+    const help=mobile&&key==='activities'?'<p class="status">رستهٔ پیمانکار خودکار درج می‌شود. برای نیروی شرکتی رسته را انتخاب کنید. سپس محل اجرا و مرحله اجرایی را انتخاب کنید.</p>':'';
     return '<div><h2>'+g.title+'</h2>'+help+(mobile&&key==='labor'?contractorRoster(data):'')+rows+'<button type="button" class="quiet" data-add="'+key+'">'+(mobile&&key==='labor'?'افزودن پیمانکار / ردیف جدید':g.addLabel??'افزودن ردیف')+'</button></div>';
   }
   const groupStages=mobile?mobileReportStages.flatMap(stage=>stage.groups?[stage.groups]:[]):Object.keys(groups).map(key=>[key]);
@@ -756,6 +795,15 @@ function editor(container,data,photos,options={},onChange=()=>{}){
       discipline.value=target.discipline;
     }
     if(mobile&&row?.dataset.group==='activities'&&['contractor','discipline'].includes(id)){
+      target.subActivity='';
+      if(data.project.locationCatalog!==undefined){
+        target.place='';
+        const places=activityLocationOptions(data,target),control=choose('place','',places);
+        row.querySelector('[data-field="place"]').outerHTML=places.length?control:control.replace('<select ','<select disabled ');
+      }
+      row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
+    }
+    if(mobile&&row?.dataset.group==='activities'&&id==='place'){
       target.subActivity='';
       row.querySelector('[data-field="subActivity"]').outerHTML=subActivityControl(data,target);
     }
@@ -1848,9 +1896,17 @@ function reportRows(key){
       let value=String(raw[id]??(id==='shift'?'روز':'')).trim();
       if(id==='unit'&&hasMeasurementUnit(key)&&measurementQuantity(raw.quantity)===0)return [id,''];
       if(id==='unit'&&hasMeasurementUnit(key)&&!measurementUnits.includes(value))throw Error(position+' · واحد اندازه‌گیری را از فهرست انتخاب کنید.');
+      if(key==='activities'&&id==='place'&&selectedProject().locationCatalog!==undefined){
+        const places=activityLocationOptions({project:selectedProject()},raw);
+        if(!places.includes(value))throw Error(position+' · محل اجرا را از فهرست دفتر انتخاب کنید.');
+        return [id,value];
+      }
       const subOptions=key==='activities'&&id==='subActivity'?activitySubOptions({project:selectedProject()},raw):null;
       const optional=(key==='materials'&&id==='delivery')||(key==='equipment'&&id==='description')||(subOptions&&subOptions.length===0);
-      if(subOptions?.length===0)return [id,''];
+      if(subOptions?.length===0){
+        if(selectedProject().locationCatalog===undefined)return [id,''];
+        throw Error(position+' · برای این محل و رسته مرحله اجرایی در دفتر تعریف نشده است.');
+      }
       const options=subOptions??(id==='discipline'?projectDisciplines(selectedProject()):key==='activities'&&id==='contractor'?activityContractors(draft):type);
       if(Array.isArray(options)){
         if(key==='activities'&&id==='discipline'&&raw.contractor!==companyWorkforce&&!value){
