@@ -38,7 +38,6 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
 <div class="bar"><button id="catalog-login" type="button" class="quiet">ورود دفتر</button><button id="catalog-logout" type="button" class="quiet" hidden>خروج دفتر</button><button id="catalog-refresh" type="button" class="quiet">به‌روزرسانی فهرست</button></div>
 <form id="project-form"><div class="grid"><label>کد پروژه<input id="project-id" dir="auto" required autocomplete="off"></label><label>نام کارگاه<input id="project-name" required></label><label>نام و نام خانوادگی سرپرست کارگاه<input id="project-manager" required></label></div>
 <label>نام کارفرما<input id="project-employer" placeholder="نام کارفرما برای سربرگ گزارش روزانه"></label>
-<h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <h3>محل اجرا</h3>
 <div class="location-picker">
   <label>انتخاب محل اجرا<select id="project-location-select"><option value="">انتخاب کنید</option></select></label>
@@ -46,6 +45,7 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
   <div class="bar"><button id="add-project-location" type="button" class="quiet">افزودن محل</button><button id="rename-project-location" type="button" class="quiet">تغییر نام</button><button id="remove-project-location" type="button" class="quiet">حذف محل</button></div>
 </div>
 <h3>رسته‌ها و مراحل اجرایی</h3><p id="location-help" class="status"></p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
+<h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه تمام شده است</label><p class="status">با ذخیره، پروژه به فهرست پروژه‌های تمام‌شده منتقل می‌شود و مشخصات و گزارش‌ها حفظ می‌شوند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="remove-project" type="button" class="quiet">حذف پروژه</button></div></form>
 <p class="status">پس از ذخیره، فهرست مشترک دفتر و موبایل به‌روز می‌شود. گزارش‌های قبلی در بایگانی کامپیوتر باقی می‌مانند.</p>
