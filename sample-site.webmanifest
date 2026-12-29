@@ -1,0 +1,32 @@
+{
+  "id": "./sample-site.html",
+  "name": "گزارش روزانه کارگاه",
+  "short_name": "گزارش کارگاه",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./sample-site.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7fafc",
+  "theme_color": "#f7fafc",
+  "icons": [
+    {
+      "src": "./app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
