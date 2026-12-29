@@ -2114,6 +2114,7 @@ by('back').onclick=()=>move(-1);
 by('next').onclick=()=>move(1);
 async function shareReportFile(button,file,status,failure){
   if(!file)return;
+  if(androidReportFile(file,true,false,status))return;
   const version=revision;
   button.disabled=true;
   try{
@@ -2124,6 +2125,27 @@ async function shareReportFile(button,file,status,failure){
 }
 const exportNameFor=(data,ext)=>filename('گزارش روزانه_'+data.project.name+'_'+data.date)+'.'+ext;
 const exportButtons=['print-report','download-pdf','share-pdf','download-excel','share-excel'];
+function androidReportFile(file,share=false,print=false,status=by('review-status')){
+  if(!file || !window.ReportAndroid)return false;
+  const bridge=window.ReportAndroid;
+  if(print && typeof bridge.printPdf!=='function')return false;
+  if(!print && typeof bridge.sendFile!=='function')return false;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      const base64=String(reader.result).split(',')[1];
+      if(print)bridge.printPdf(base64);
+      else bridge.sendFile(file.name,file.type||'application/octet-stream',base64,share);
+      if(status)status.textContent=print?'درخواست چاپ ارسال شد.':'پنجرهٔ ذخیره یا ارسال را بررسی کنید.';
+    }catch{if(status)status.textContent='ارتباط با برنامه انجام نشد. دوباره تلاش کنید.';}
+  };
+  reader.onerror=()=>{if(status)status.textContent='خواندن فایل خروجی انجام نشد.';};
+  reader.readAsDataURL(file);
+  return true;
+}
+function mobileDownload(file){
+  if(!androidReportFile(file))download(file,file.name);
+}
 async function prepareExports(data){
   const version=revision,status=by('review-status'),retry=by('retry-exports');
   for(const id of exportButtons)by(id).disabled=true;
@@ -2164,9 +2186,17 @@ async function prepareExports(data){
   }
 }
 by('retry-exports').onclick=()=>prepareExports(reportData());
-by('print-report').onclick=()=>{if(printImage)window.print();};
-by('download-pdf').onclick=()=>{if(dailyFile)download(dailyFile,dailyFile.name);};
-by('download-excel').onclick=()=>{if(excelFile)download(excelFile,excelFile.name);};
+by('print-report').onclick=()=>{
+  if(!printImage)return;
+  if(androidReportFile(dailyFile,false,true))return;
+  if(window.ReportAndroid && dailyFile){
+    by('review-status').textContent='برای چاپ، PDF را ذخیره و در برنامهٔ نمایش PDF باز کنید. چاپ مستقیم به نسخهٔ جدید برنامه نیاز دارد.';
+    return;
+  }
+  window.print();
+};
+by('download-pdf').onclick=()=>{if(dailyFile)mobileDownload(dailyFile);};
+by('download-excel').onclick=()=>{if(excelFile)mobileDownload(excelFile);};
 by('share-pdf').onclick=()=>shareReportFile(by('share-pdf'),dailyFile,by('review-status'),'ارسال PDF انجام نشد؛ دوباره تلاش کنید.');
 by('share-excel').onclick=()=>shareReportFile(by('share-excel'),excelFile,by('review-status'),'ارسال اکسل انجام نشد؛ دوباره تلاش کنید.');
 async function prepareZip(data){
@@ -2182,7 +2212,7 @@ async function prepareZip(data){
     share.disabled=save.disabled=false;status.textContent='فایل ZIP آمادهٔ دانلود یا ارسال است.';
   }catch(e){if(version===revision)status.textContent='ساخت ZIP انجام نشد. به پیش‌نمایش برگردید و دوباره تأیید کنید. '+e.message;}
 }
-by('download').onclick=()=>{if(cachedFile){download(cachedFile,cachedFile.name);by('zip-status').textContent='دانلود ZIP شروع شد.';}};
+by('download').onclick=()=>{if(cachedFile){mobileDownload(cachedFile);by('zip-status').textContent='درخواست ذخیرهٔ ZIP ارسال شد.';}};
 by('share').onclick=()=>shareReportFile(by('share'),cachedFile,by('zip-status'),'ارسال ZIP انجام نشد؛ دوباره تلاش کنید.');
 by('reset').onclick=()=>{
   if(!confirm('پیش‌نویس، مشخصات پروژه و عکس‌های این گزارش پاک شوند؟'))return;
