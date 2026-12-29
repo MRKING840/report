@@ -1,4 +1,4 @@
-const CACHE='karghah-mobile-7078b0501975';
+const CACHE='karghah-mobile-e99a34332bd1';
 const pages=new Set(["sample-site.html","koloni.html","hezaroyekshahr-divar.html"].map(p=>new URL(p,self.registration.scope).href));
 const appAssets=new Set([
   'app-icon-192.png','app-icon-512.png','app-maskable-512.png','apple-touch-icon.png',

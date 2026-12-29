@@ -154,19 +154,31 @@ function crc(b){
   for(const a of b) x=(x>>>8)^crcTable[(x^a)&255];
   return (x^0xffffffff)>>>0;
 }
-async function zip(entries){
+async function zip(entries,{compress=false}={}){
   let offset=0, size=0;
   const local=[], central=[];
   for(const [name,input] of entries){
     const n=enc.encode(name), b=input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input;
     if(offset+b.length>0x7fffffff || entries.size>65535) throw Error('حجم آرشیو بیش از ظرفیت خروجی است.');
+    let payload=input instanceof Blob?input:b, storedSize=b.length, method=0;
+    if(compress&&b.length&&typeof CompressionStream==='function'){
+      try{
+        const stream=new Blob([b]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+        const packed=await new Response(stream).arrayBuffer();
+        if(packed.byteLength<b.length){
+          payload=new Uint8Array(packed);storedSize=payload.length;method=8;
+        }
+      }catch{
+        // Keep the original entry when this browser cannot compress it.
+      }
+    }
     const l=new Uint8Array(30+n.length), c=new Uint8Array(46+n.length);
     const lv=new DataView(l.buffer), cv=new DataView(c.buffer), hash=crc(b);
     lv.setUint32(0,0x04034b50,true); lv.setUint16(4,20,true); lv.setUint16(6,2048,true);
-    lv.setUint16(12,33,true); lv.setUint32(14,hash,true); lv.setUint32(18,b.length,true); lv.setUint32(22,b.length,true); lv.setUint16(26,n.length,true); l.set(n,30);
+    lv.setUint16(8,method,true); lv.setUint16(12,33,true); lv.setUint32(14,hash,true); lv.setUint32(18,storedSize,true); lv.setUint32(22,b.length,true); lv.setUint16(26,n.length,true); l.set(n,30);
     cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true); cv.setUint16(8,2048,true);
-    cv.setUint16(14,33,true); cv.setUint32(16,hash,true); cv.setUint32(20,b.length,true); cv.setUint32(24,b.length,true); cv.setUint16(28,n.length,true); cv.setUint32(42,offset,true); c.set(n,46);
-    local.push(l,b); central.push(c); offset+=l.length+b.length; size+=c.length;
+    cv.setUint16(10,method,true); cv.setUint16(14,33,true); cv.setUint32(16,hash,true); cv.setUint32(20,storedSize,true); cv.setUint32(24,b.length,true); cv.setUint16(28,n.length,true); cv.setUint32(42,offset,true); c.set(n,46);
+    local.push(l,payload); central.push(c); offset+=l.length+storedSize; size+=c.length;
   }
   const end=new Uint8Array(22), v=new DataView(end.buffer);
   v.setUint32(0,0x06054b50,true); v.setUint16(8,entries.size,true); v.setUint16(10,entries.size,true); v.setUint32(12,size,true); v.setUint32(16,offset,true);
@@ -296,7 +308,7 @@ async function makeReport(data,photos){
     return {path,name,type};
   });
   files.set('report.json',enc.encode(JSON.stringify(r)));
-  return zip(files);
+  return zip(files,{compress:true});
 }
 async function readReport(file){
   if((await file.slice(0,5).text())==='%PDF-'){
@@ -308,7 +320,7 @@ async function readReport(file){
     if(!Number.isSafeInteger(length)||start+length>bytes.length)throw Error('پیوست گزارش معتبر نیست.');
     file=new Blob([bytes.slice(start,start+length)],{type:'application/zip'});
   }
-  const entries=await unzip(file), raw=jsonEntry(entries,'report.json'), data=report(raw);
+  const entries=await unzip(file,{allowDeflate:true}), raw=jsonEntry(entries,'report.json'), data=report(raw);
   if(!Array.isArray(raw.photos)) throw Error('فهرست عکس‌ها نامعتبر است.');
   const used=new Set();
   const photos=raw.photos.map(({path,name,type})=>{
