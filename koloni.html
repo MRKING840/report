@@ -1909,7 +1909,7 @@ async function dailyReportPdf(data,number,photos=[],options={}){
 }
 
 // Only the outgoing ZIP uses these copies. Drafts and original photos stay intact.
-function jpegExportMetadata(bytes){
+function jpegExportMetadata(bytes,width,height){
   if(bytes[0]!==255||bytes[1]!==216)return null;
   const segments=[];
   for(let p=2;p<bytes.length;){
@@ -1931,15 +1931,30 @@ function jpegExportMetadata(bytes){
         if(t+8>end||view.getUint16(t+2,little)!==42)return null;
         const ifd=t+view.getUint32(t+4,little);
         if(ifd<t||ifd+2>end)return null;
-        const count=view.getUint16(ifd,little);
-        if(ifd+2+count*12>end)return null;
-        for(let i=0;i<count;i++){
-          const entry=ifd+2+i*12;
-          if(view.getUint16(entry,little)===0x112){
-            if(view.getUint16(entry+2,little)!==3||view.getUint32(entry+4,little)!==1)return null;
-            new DataView(segment.buffer).setUint16(entry+8-start,1,little);
+        const out=new DataView(segment.buffer);
+        const update=(offset,primary)=>{
+          if(offset<t||offset+2>end)return false;
+          const count=view.getUint16(offset,little);
+          if(offset+2+count*12>end)return false;
+          for(let i=0;i<count;i++){
+            const entry=offset+2+i*12,tag=view.getUint16(entry,little);
+            const type=view.getUint16(entry+2,little),n=view.getUint32(entry+4,little);
+            if(tag===0x112&&primary){
+              if(type!==3||n!==1)return false;
+              out.setUint16(entry+8-start,1,little);
+            }
+            const value=tag===0x100||tag===0xa002?width:tag===0x101||tag===0xa003?height:null;
+            if(value&&n===1){
+              if(type===3&&value<=65535)out.setUint16(entry+8-start,value,little);
+              else if(type===4)out.setUint32(entry+8-start,value,little);
+            }
+            if(primary&&tag===0x8769&&type===4&&n===1){
+              if(!update(t+view.getUint32(entry+8,little),false))return false;
+            }
           }
-        }
+          return true;
+        };
+        if(!update(ifd,true))return null;
       }
       segments.push(segment);
     }
@@ -1978,19 +1993,37 @@ async function outgoingPhoto(photo){
     if(type==='image/jpeg'?!metadata:!await simplePhotoContainer(bytes,type))return photo;
     if(typeof createImageBitmap!=='function')return photo;
     bitmap=await createImageBitmap(blob);
-    canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+    canvas=document.createElement('canvas');
     const ctx=canvas.getContext('2d');if(!ctx)return photo;
-    ctx.drawImage(bitmap,0,0);
     const outputType=type==='image/jpeg'?'image/jpeg':'image/webp';
-    const encoded=await new Promise(resolve=>canvas.toBlob(resolve,outputType,0.7));
-    if(!encoded||encoded.type!==outputType)return photo;
-    let result=encoded;
-    if(metadata?.length){
-      const out=new Uint8Array(await encoded.arrayBuffer());
-      if(out[0]!==255||out[1]!==216)return photo;
-      result=new Blob([out.slice(0,2),...metadata,out.slice(2)],{type:outputType});
+    const target=Math.floor(blob.size/2);
+    let result=blob,scale=1;
+    const attempt=async(quality,ratio)=>{
+      const width=Math.max(1,Math.round(bitmap.width*ratio)),height=Math.max(1,Math.round(bitmap.height*ratio));
+      canvas.width=width;canvas.height=height;ctx.drawImage(bitmap,0,0,width,height);
+      const encoded=await new Promise(resolve=>canvas.toBlob(resolve,outputType,quality));
+      if(!encoded||encoded.type!==outputType)return;
+      let candidate=encoded;
+      if(metadata?.length){
+        const updated=jpegExportMetadata(bytes,width,height);
+        if(!updated)return;
+        const out=new Uint8Array(await encoded.arrayBuffer());
+        if(out[0]!==255||out[1]!==216)return;
+        candidate=new Blob([out.slice(0,2),...updated,out.slice(2)],{type:outputType});
+      }
+      if(candidate.size<result.size)result=candidate;
+    };
+    for(const quality of [0.7,0.6,0.5]){
+      await attempt(quality,1);
+      if(result.size<=target)break;
     }
-    if(result.size>=blob.size)return photo;
+    for(let i=0;i<6&&result.size>target;i++){
+      const factor=Math.min(0.88,Math.sqrt(target/result.size)*0.95);
+      scale*=factor;
+      await attempt(0.65,scale);
+      if(bitmap.width*scale<=1&&bitmap.height*scale<=1)break;
+    }
+    if(result===blob||result.size>=blob.size)return photo;
     const name=type===outputType?photo.name:String(photo.name).replace(/\.[^.]*$/,'')+'.webp';
     return {name,type:outputType,blob:result};
   }catch{return photo;}
@@ -2011,7 +2044,7 @@ const blank=()=>({version:1,project:emptyProject(),date:today(),status:'فعال
   formFields:{workStart:'08:00',workEnd:'17:00',weather:'',minTemperature:'',maxTemperature:'',personnel:[],visitors:[],equipment:[]}});
 let draft=blank(), photos=[], step=0, db, saveQueue=Promise.resolve(), revision=0, cachedFile, excelFile, printImage, savedDraft, projectList=[];
 let localReportHistory={reports:{},drafts:{}};
-let confirmedRevision=-1,dailyFile;
+let confirmedRevision=-1,dailyFile,zipPhotoSummary='';
 const reportHistoryKey='mobile-report-history:v1';
 const by=id=>document.getElementById(id);
 function reusableReport(){
@@ -2158,7 +2191,7 @@ function changed(keep=true,remember=true){
   showLastReport();
   savedDraft=undefined;
   by('resume-panel').hidden=true;
-  cachedFile=excelFile=dailyFile=printImage=undefined;confirmedRevision=-1;
+  cachedFile=excelFile=dailyFile=printImage=undefined;confirmedRevision=-1;zipPhotoSummary='';
   by('print-sheet').replaceChildren();
   const n=++revision;
   if(!db){by('save').textContent='ذخیرهٔ محلی در دسترس نیست. پیش از خروج از صفحه ZIP را دانلود کنید.';return;}
@@ -2326,12 +2359,18 @@ async function prepareZip(data){
   try{
     if(!cachedFile){
       const outgoing=await outgoingPhotos([...photos]);
+      const before=photos.reduce((sum,p)=>sum+p.blob.size,0);
+      const after=outgoing.reduce((sum,p)=>sum+p.blob.size,0);
+      const aboveTarget=outgoing.filter((p,i)=>p.blob.size>photos[i].blob.size/2).length;
+      const mb=n=>(n/1048576).toLocaleString('fa-IR',{maximumFractionDigits:1});
+      zipPhotoSummary=photos.length?' حجم عکس‌ها '+mb(before)+' به '+mb(after)+' مگابایت.'+
+        (aboveTarget?' '+aboveTarget.toLocaleString('fa-IR')+' عکس به نصف حجم نرسید.':''):'';
       const blob=await makeReport(data,outgoing);
       if(version!==revision)return;
       cachedFile=new File([blob],exportNameFor(data,'zip'),{type:'application/zip'});
     }
     if(version!==revision)return;
-    share.disabled=save.disabled=false;status.textContent='فایل ZIP آمادهٔ دانلود یا ارسال است.';
+    share.disabled=save.disabled=false;status.textContent='فایل ZIP آمادهٔ دانلود یا ارسال است.'+zipPhotoSummary;
   }catch(e){if(version===revision)status.textContent='ساخت ZIP انجام نشد. به پیش‌نمایش برگردید و دوباره تأیید کنید. '+e.message;}
 }
 by('download').onclick=()=>{if(cachedFile){mobileDownload(cachedFile);by('zip-status').textContent='درخواست ذخیرهٔ ZIP ارسال شد.';}};
