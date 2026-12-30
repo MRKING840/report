@@ -45,6 +45,10 @@ dialog{max-width:min(28rem,90vw);border:1px solid var(--line);border-radius:1rem
   <div class="bar"><button id="add-project-location" type="button" class="quiet">افزودن محل</button><button id="rename-project-location" type="button" class="quiet">تغییر نام</button><button id="remove-project-location" type="button" class="quiet">حذف محل</button></div>
 </div>
 <h3>رسته‌ها و مراحل اجرایی</h3><p id="location-help" class="status"></p><button id="add-project-discipline" type="button" class="quiet">افزودن رسته</button><div id="project-activities" class="grid"></div>
+<h3>واحدهای اندازه‌گیری پروژه</h3>
+<p class="status">هر واحد را در یک خط بنویسید. فهرست فعالیت‌ها و مصالح مستقل است.</p>
+<div class="grid"><label>واحدهای فعالیت‌ها<textarea id="project-activity-units" rows="5"></textarea></label>
+<label>واحدهای مصالح<textarea id="project-material-units" rows="5"></textarea></label></div>
 <h3>پیمانکاران رسمی پروژه</h3><div id="project-contractors"></div><button id="add-project-contractor" type="button" class="quiet">افزودن پیمانکار رسمی</button>
 <label class="archive-choice"><input id="project-archived" type="checkbox">پروژه تمام شده است</label><p class="status">با ذخیره، پروژه به فهرست پروژه‌های تمام‌شده منتقل می‌شود و مشخصات و گزارش‌ها حفظ می‌شوند. با برداشتن تیک و ذخیره می‌توانید پروژه را دوباره فعال کنید.</p>
 <div class="bar"><button id="catalog-save" type="submit">ذخیره آنلاین پروژه</button><button id="new-project" type="button" class="quiet">پروژه‌ی جدید</button><button id="remove-project" type="button" class="quiet">حذف پروژه</button></div></form>
@@ -319,6 +323,15 @@ function validateEmployer(value){
   if(typeof value!=='string')throw Error('نام کارفرما را به صورت متن وارد کنید.');
   return value.trim();
 }
+const defaultMeasurementUnits=['مترمربع','مترطول','عدد','کیلوگرم','دستگاه','مترمکعب'];
+function validateMeasurementUnits(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('فهرست واحدهای اندازه‌گیری معتبر نیست.');
+  return Object.fromEntries(['activities','materials'].map(key=>{
+    const list=value[key];
+    if(!Array.isArray(list)||list.some(x=>typeof x!=='string'||!x.trim()))throw Error('واحدهای اندازه‌گیری را در خط‌های جدا وارد کنید.');
+    return [key,[...new Set(list.map(x=>x.trim()))]];
+  }));
+}
 function validateProjectCode(value){
   if(typeof value!=='string'||!value.trim())throw Error('کد پروژه را وارد کنید.');
   return value.trim();
@@ -381,7 +394,7 @@ function validateCatalog(value){
     }
     const code=validateProjectCode(item.code??item.id),allowed=validateDisciplines(item.disciplines??disciplineOptions);
     if(codes.has(code))throw Error('کد پروژه باید یکتا باشد.');codes.add(code);ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.measurementUnits===undefined?{}:{measurementUnits:validateMeasurementUnits(item.measurementUnits)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -587,7 +600,8 @@ const mobileReportGroups={
 const hiddenMobileFields={labor:['hours','personHours'],activities:['precision','remaining']};
 const mobileFieldLabels={place:'محل اجرا',delivery:'توضیحات',unit:'واحد اندازه‌گیری'};
 const hasMeasurementUnit=key=>key==='activities'||key==='materials';
-const measurementUnits=['مترمربع','مترطول','عدد','کیلوگرم','دستگاه','مترمکعب'];
+const measurementUnits=defaultMeasurementUnits;
+const unitsFor=(project,key)=>project.measurementUnits?.[key]??measurementUnits;
 function measurementQuantity(value){
   try{return number(value);}
   catch{return null;}
@@ -716,7 +730,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id],key!=='activities');
     if(id==='unit'&&hasMeasurementUnit(key)){
       const enabled=!mobile||measurementQuantity(row.quantity)>0;
-      const control=choose(id,enabled?row[id]:'',measurementUnits);
+      const control=choose(id,enabled?row[id]:'',unitsFor(data.project,key));
       return field(label,enabled?control:control.replace('<select ','<select disabled '));
     }
     if(type==='memo')return field(label,'<textarea data-field="'+id+'">'+esc(row[id])+'</textarea>');
@@ -1712,6 +1726,8 @@ function renderLocationDisciplines(){
  for(const item of locationDraft[selectedLocation]?.disciplines??[])addProjectDiscipline(item);
 }
 function showProjectDisciplines(project={}){
+ by('project-activity-units').value=(project?.measurementUnits?.activities??defaultMeasurementUnits).join('\n');
+ by('project-material-units').value=(project?.measurementUnits?.materials??defaultMeasurementUnits).join('\n');
  locationDraft=clone(project.locationCatalog??[]);
  if(!locationDraft.length&&project.id){
   locationDraft=[{name:'',disciplines:projectDisciplines(project).map(name=>({name,stages:[...(project.activityCatalog?.[name]??[])]}))}];
@@ -1830,6 +1846,15 @@ by('remove-project').onclick=()=>{
 };
 by('new-project').onclick=()=>{editingProjectId='';editingExpected=null;by('project-form').reset();showProjectDisciplines();by('project-contractors').replaceChildren();by('project-id').readOnly=false;by('project-id').focus();};
 async function saveCentralProject(project,remove=false){
+ if(!remove&&project.measurementUnits!==undefined){
+  const health=await fetch(projectService+'/health',{cache:'no-store'});
+  if(!health.ok)throw Error('بررسی سرویس مرکزی ممکن نشد؛ تغییرات ذخیره نشد.');
+  if((await health.json()).measurementUnitsVersion!==1){
+   const defaults={activities:defaultMeasurementUnits,materials:defaultMeasurementUnits};
+   if(editingExpected?.measurementUnits!==undefined||JSON.stringify(project.measurementUnits)!==JSON.stringify(defaults))throw Error('سرویس مرکزی هنوز از فهرست جداگانه واحدها پشتیبانی نمی‌کند؛ تغییرات ذخیره نشد.');
+   project={...project};delete project.measurementUnits;
+  }
+ }
  await requestOfficeLogin();
  const response=await fetch(projectService+'/projects',{method:remove?'DELETE':'PUT',
   headers:{'Content-Type':'application/json',Authorization:'Bearer '+officeSession.token},
@@ -1843,6 +1868,11 @@ async function saveCentralProject(project,remove=false){
  if(!remove&&project.locationCatalog!==undefined&&project.disciplines?.length){
   const saved=projects.find(item=>item.id===project.id);
   if(JSON.stringify(saved?.locationCatalog)!==JSON.stringify(project.locationCatalog))throw Error('سرویس ذخیره‌سازی محل اجرا را بازنگرداند؛ ذخیره را بررسی کنید.');
+ }
+ if(!remove&&project.measurementUnits!==undefined){
+  const saved=projects.find(item=>item.id===project.id);
+  if(JSON.stringify(saved?.measurementUnits)!==JSON.stringify(project.measurementUnits))
+   throw Error('سرویس مرکزی فهرست واحدها را ذخیره نکرد. تغییرات را دوباره بررسی کنید.');
  }
  centralProjects=new Map(projects.map(p=>[p.id,p]));profiles.delete(project.id);
  if(remove)removedProjectIds.add(project.id);else removedProjectIds.delete(project.id);
@@ -1862,7 +1892,9 @@ by('project-form').onsubmit=e=>{
   const contractors=validateContractors([...by('project-contractors').children].map(row=>({name:row.querySelector('[data-contractor-name]').value,discipline:row.querySelector('[data-contractor-discipline]').value})),disciplines);
   const code=by('project-id').value.trim();
   const id=editingExpected?.id||editingProjectId||(/^[a-z0-9][a-z0-9-]{0,62}$/.test(code)&&!['index','sw'].includes(code)&&!centralProjects.has(code)?code:'project-'+crypto.randomUUID());editingProjectId=id;
-  const project={...editingExpected,id,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,locationCatalog,contractors,archived:by('project-archived').checked};
+  const lines=id=>by(id).value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  const measurementUnits=validateMeasurementUnits({activities:lines('project-activity-units'),materials:lines('project-material-units')});
+  const project={...editingExpected,id,code,disciplines,name:by('project-name').value.trim(),manager:by('project-manager').value.trim(),employer:by('project-employer').value.trim(),activityCatalog,locationCatalog,contractors,measurementUnits,archived:by('project-archived').checked};
   validateCatalog([...centralProjects.values()].filter(item=>item.id!==project.id).concat(project));await saveCentralProject(project);
  });
 };

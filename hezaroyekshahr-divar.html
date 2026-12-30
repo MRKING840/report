@@ -364,6 +364,15 @@ function validateEmployer(value){
   if(typeof value!=='string')throw Error('نام کارفرما را به صورت متن وارد کنید.');
   return value.trim();
 }
+const defaultMeasurementUnits=['مترمربع','مترطول','عدد','کیلوگرم','دستگاه','مترمکعب'];
+function validateMeasurementUnits(value){
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('فهرست واحدهای اندازه‌گیری معتبر نیست.');
+  return Object.fromEntries(['activities','materials'].map(key=>{
+    const list=value[key];
+    if(!Array.isArray(list)||list.some(x=>typeof x!=='string'||!x.trim()))throw Error('واحدهای اندازه‌گیری را در خط‌های جدا وارد کنید.');
+    return [key,[...new Set(list.map(x=>x.trim()))]];
+  }));
+}
 function validateProjectCode(value){
   if(typeof value!=='string'||!value.trim())throw Error('کد پروژه را وارد کنید.');
   return value.trim();
@@ -426,7 +435,7 @@ function validateCatalog(value){
     }
     const code=validateProjectCode(item.code??item.id),allowed=validateDisciplines(item.disciplines??disciplineOptions);
     if(codes.has(code))throw Error('کد پروژه باید یکتا باشد.');codes.add(code);ids.add(item.id);
-    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.archived===undefined?{}:{archived:item.archived})};
+    return {id:item.id,name:item.name.trim(),manager:item.manager.trim(),...(item.code===undefined?{}:{code}),...(item.disciplines===undefined?{}:{disciplines:allowed}),...(item.employer===undefined?{}:{employer:validateEmployer(item.employer)}),...(item.activityCatalog===undefined?{}:{activityCatalog:validateActivityCatalog(item.activityCatalog,allowed)}),...(item.locationCatalog===undefined?{}:{locationCatalog:validateLocationCatalog(item.locationCatalog,allowed)}),...(item.contractors===undefined?{}:{contractors:validateContractors(item.contractors,allowed)}),...(item.contractRoles===undefined?{}:{contractRoles:validateContractRoles(item.contractRoles)}),...(item.contractRoleOptions===undefined?{}:{contractRoleOptions:validateContractRoles(item.contractRoleOptions)}),...(item.measurementUnits===undefined?{}:{measurementUnits:validateMeasurementUnits(item.measurementUnits)}),...(item.archived===undefined?{}:{archived:item.archived})};
   });
 }
 const projectService='https://workshop-projects.ali-rabiee2023.workers.dev';
@@ -632,7 +641,8 @@ const mobileReportGroups={
 const hiddenMobileFields={labor:['hours','personHours'],activities:['precision','remaining']};
 const mobileFieldLabels={place:'محل اجرا',delivery:'توضیحات',unit:'واحد اندازه‌گیری'};
 const hasMeasurementUnit=key=>key==='activities'||key==='materials';
-const measurementUnits=['مترمربع','مترطول','عدد','کیلوگرم','دستگاه','مترمکعب'];
+const measurementUnits=defaultMeasurementUnits;
+const unitsFor=(project,key)=>project.measurementUnits?.[key]??measurementUnits;
 function measurementQuantity(value){
   try{return number(value);}
   catch{return null;}
@@ -761,7 +771,7 @@ function editor(container,data,photos,options={},onChange=()=>{}){
     if(mobile&&((key==='activities'&&id==='description')||(key==='issues'&&['description','followUp'].includes(id))))return dictated(id,label,row[id],key!=='activities');
     if(id==='unit'&&hasMeasurementUnit(key)){
       const enabled=!mobile||measurementQuantity(row.quantity)>0;
-      const control=choose(id,enabled?row[id]:'',measurementUnits);
+      const control=choose(id,enabled?row[id]:'',unitsFor(data.project,key));
       return field(label,enabled?control:control.replace('<select ','<select disabled '));
     }
     if(type==='memo')return field(label,'<textarea data-field="'+id+'">'+esc(row[id])+'</textarea>');
@@ -2129,7 +2139,7 @@ function reportRows(key){
     const row=Object.fromEntries(fields.map(([id,label,type])=>{
       let value=String(raw[id]??(id==='shift'?'روز':'')).trim();
       if(id==='unit'&&hasMeasurementUnit(key)&&measurementQuantity(raw.quantity)===0)return [id,''];
-      if(id==='unit'&&hasMeasurementUnit(key)&&!measurementUnits.includes(value))throw Error(position+' · واحد اندازه‌گیری را از فهرست انتخاب کنید.');
+      if(id==='unit'&&hasMeasurementUnit(key)&&!unitsFor(selectedProject(),key).includes(value))throw Error(position+' · واحد اندازه‌گیری را از فهرست انتخاب کنید.');
       if(key==='activities'&&id==='place'&&selectedProject().locationCatalog!==undefined){
         const places=activityLocationOptions({project:selectedProject()},raw);
         if(!places.includes(value))throw Error(position+' · محل اجرا را از فهرست دفتر انتخاب کنید.');

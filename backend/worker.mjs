@@ -22,6 +22,30 @@ function contractRoles(value=[]){
  if(!Array.isArray(value)||value.some(item=>typeof item!=='string'||!item.trim()))throw Error('فهرست نوع قرارداد معتبر نیست.');
  return [...new Set(value.map(item=>item.trim()))];
 }
+function measurementUnits(value){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('فهرست واحدها معتبر نیست.');
+ return Object.fromEntries(['activities','materials'].map(key=>{
+  const list=value[key];
+  if(!Array.isArray(list)||list.some(x=>typeof x!=='string'||!x.trim()))throw Error('واحدهای اندازه‌گیری معتبر نیست.');
+  return [key,[...new Set(list.map(x=>x.trim()))]];
+ }));
+}
+function locations(value=[],allowed=disciplines){
+ if(!Array.isArray(value))throw Error('فهرست محل‌های اجرا معتبر نیست.');
+ const seen=new Set();
+ return value.map(location=>{
+  const name=typeof location?.name==='string'?location.name.trim():'';
+  if(!name||seen.has(name)||!Array.isArray(location.disciplines))throw Error('نام محل اجرا معتبر نیست یا تکرار شده است.');
+  seen.add(name);const used=new Set();
+  const rows=location.disciplines.map(row=>{
+   const discipline=typeof row?.name==='string'?row.name.trim():'';
+   if(!allowed.includes(discipline)||used.has(discipline)||!Array.isArray(row.stages)||row.stages.some(s=>typeof s!=='string'||!s.trim()))throw Error('رسته یا مراحل اجرایی محل معتبر نیست.');
+   used.add(discipline);return {name:discipline,stages:[...new Set(row.stages.map(s=>s.trim()))]};
+  });
+  if(!rows.length)throw Error('رستهٔ محل اجرا معتبر نیست.');
+  return {name,disciplines:rows};
+ });
+}
 function contractors(value=[],allowed=disciplines){
  if(!Array.isArray(value))throw Error('فهرست پیمانکاران معتبر نیست.');
  const names=new Set();return value.map(row=>{
@@ -30,10 +54,10 @@ function contractors(value=[],allowed=disciplines){
   names.add(name);return {name,discipline:row.discipline};
  });
 }
-function config(p){return {...(Object.keys(p.activityCatalog).some(key=>key.startsWith('_'))?{_activityCatalog:p.activityCatalog}:p.activityCatalog),...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions}),...(p.archived===undefined?{}:{_archived:p.archived}),...(p.employer===undefined?{}:{_employer:p.employer}),...(p.code===undefined?{}:{_code:p.code}),...(p.disciplines===undefined?{}:{_disciplines:p.disciplines})};}
+function config(p){return {...(Object.keys(p.activityCatalog).some(key=>key.startsWith('_'))?{_activityCatalog:p.activityCatalog}:p.activityCatalog),...(p.contractors.length?{_contractors:p.contractors}:{}),...(p.contractRoles===undefined?{}:{_contractRoles:p.contractRoles}),...(p.contractRoleOptions===undefined?{}:{_contractRoleOptions:p.contractRoleOptions}),...(p.archived===undefined?{}:{_archived:p.archived}),...(p.employer===undefined?{}:{_employer:p.employer}),...(p.code===undefined?{}:{_code:p.code}),...(p.disciplines===undefined?{}:{_disciplines:p.disciplines}),...(p.locationCatalog===undefined?{}:{_locationCatalog:p.locationCatalog}),...(p.measurementUnits===undefined?{}:{_measurementUnits:p.measurementUnits})};}
 async function projects(db,includeArchived=false){
  const {results}=await db.prepare("SELECT p.id,p.name,p.manager,COALESCE(a.catalog,'{}') AS catalog FROM projects p LEFT JOIN project_activities a ON a.project_id=p.id WHERE p.deleted=0 ORDER BY p.rowid").all();
- return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,_archived,_employer,_code,_disciplines,_activityCatalog,...legacyActivities}=JSON.parse(value);return {...p,activityCatalog:_activityCatalog??legacyActivities,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions}),...(_archived===undefined?{}:{archived:_archived}),...(_employer===undefined?{}:{employer:_employer}),...(_code===undefined?{}:{code:_code}),...(_disciplines===undefined?{}:{disciplines:_disciplines})};}).filter(p=>includeArchived||p.archived!==true);
+ return results.map(({catalog:value,...p})=>{const {_contractors=[],_contractRoles,_contractRoleOptions,_archived,_employer,_code,_disciplines,_activityCatalog,_locationCatalog,_measurementUnits,...legacyActivities}=JSON.parse(value);return {...p,activityCatalog:_activityCatalog??legacyActivities,contractors:_contractors,...(_contractRoles===undefined?{}:{contractRoles:_contractRoles}),...(_contractRoleOptions===undefined?{}:{contractRoleOptions:_contractRoleOptions}),...(_archived===undefined?{}:{archived:_archived}),...(_employer===undefined?{}:{employer:_employer}),...(_code===undefined?{}:{code:_code}),...(_disciplines===undefined?{}:{disciplines:_disciplines}),...(_locationCatalog===undefined?{}:{locationCatalog:_locationCatalog}),...(_measurementUnits===undefined?{}:{measurementUnits:_measurementUnits})};}).filter(p=>includeArchived||p.archived!==true);
 }
 async function initialize(db){
  await db.batch([
@@ -56,7 +80,7 @@ function valid(p){
  if(!p||typeof p.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,62}$/.test(p.id)||['index','sw'].includes(p.id)||
   typeof p.name!=='string'||!p.name.trim()||typeof p.manager!=='string'||!p.manager.trim())throw Error('مشخصات پروژه معتبر نیست.');
  const allowed=disciplineList(p.disciplines??disciplines);
- return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog,allowed),contractors:contractors(p.contractors,allowed),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)}),...(p.archived===undefined?{}:{archived:p.archived}),...(p.employer===undefined?{}:{employer:p.employer.trim()}),...(p.code===undefined?{}:{code:p.code.trim()}),...(p.disciplines===undefined?{}:{disciplines:allowed})};
+ return {id:p.id,name:p.name.trim(),manager:p.manager.trim(),activityCatalog:catalog(p.activityCatalog,allowed),...(p.locationCatalog===undefined?{}:{locationCatalog:locations(p.locationCatalog,allowed)}),contractors:contractors(p.contractors,allowed),...(p.contractRoles===undefined?{}:{contractRoles:contractRoles(p.contractRoles)}),...(p.contractRoleOptions===undefined?{}:{contractRoleOptions:contractRoles(p.contractRoleOptions)}),...(p.archived===undefined?{}:{archived:p.archived}),...(p.employer===undefined?{}:{employer:p.employer.trim()}),...(p.code===undefined?{}:{code:p.code.trim()}),...(p.disciplines===undefined?{}:{disciplines:allowed}),...(p.measurementUnits===undefined?{}:{measurementUnits:measurementUnits(p.measurementUnits)})};
 }
 async function body(request){
  const reader=request.body?.getReader();if(!reader)throw Error('اطلاعات درخواست خالی است.');
@@ -81,7 +105,7 @@ export default {
   if(!['GET','HEAD'].includes(request.method)&&origin!==ORIGIN)return reply({error:'مبدأ درخواست مجاز نیست.'},403);
   try{
    if(!env.DB)return reply({error:'اتصال ذخیره‌سازی آماده نیست.'},503);
-   if(url.pathname==='/health')return reply({ready:true,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=15});
+   if(url.pathname==='/health')return reply({ready:true,measurementUnitsVersion:1,login:typeof env.OFFICE_PASSWORD==='string'&&env.OFFICE_PASSWORD.length>=15});
    await initialize(env.DB);
    if(url.pathname==='/projects'&&request.method==='GET'){
     return reply(await projects(env.DB,url.searchParams.get('includeArchived')==='1'));
